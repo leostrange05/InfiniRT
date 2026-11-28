@@ -54,7 +54,7 @@ in a fixed 128-byte buffer. The supported NVML name and UUID fit this buffer.
 | CoreClock, MemoryClock | uint64, MHz | SM and memory clock frequency |
 | PowerUsage, PowerLimit | double, W | NVML GPU power usage and power management limit |
 | ChipTemperature | uint64, degrees C | GPU temperature |
-| PcieTxThroughput, PcieRxThroughput | uint64, B/s | Reserved V1 IDs; currently return `kNotSupported`, see below |
+| PcieTxThroughput, PcieRxThroughput | uint64, B/s | Reserved V1 IDs; NVIDIA returns `kNotImplemented`, see below |
 | PcieLinkGeneration, PcieLinkWidth | uint64 | Current negotiated PCIe generation and number of lanes, via NVML; not yet built or tested on A100 for this change |
 | PcieLinkPayloadCapacity | uint64, B/s | Calculated one-direction line capacity after physical encoding, before protocol overhead; Gen 1–5 only, not yet tested on A100 |
 
@@ -85,10 +85,11 @@ NVIDIA documents PCIe throughput as KB/s but does not specify the KB multiplier
 at the API. The v565-to-v570 change log records a reverted fix for an earlier
 1000x reporting issue; it does not establish the behavior of every v575 device.
 An independent probe on the target A100 obtained raw values, so the current
-`kNotSupported` status represents an unimplemented conversion, not proof that
-the hardware lacks PCIe telemetry.
+`kNotImplemented` status represents the missing portable implementation; it
+does not indicate that the hardware lacks PCIe telemetry. Earlier revisions
+returned `kNotSupported` for these two IDs; applications must check the status.
 We do not infer an exact B/s conversion or a universal driver correction from
-experiments. PCIe IDs remain unsupported until the documented semantics suffice
+experiments. PCIe IDs remain unimplemented until the documented semantics suffice
 for a portable implementation. PCIe rates,
 once implemented, represent measured traffic, not peak or remaining bandwidth.
 See [NVML device queries](https://docs.nvidia.com/deploy/nvml-api/latest/api/group__nvmlDeviceQueries.html)

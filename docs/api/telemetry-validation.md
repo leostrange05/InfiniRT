@@ -193,7 +193,7 @@ for the evidence, read-only environment check and optional experiments.
 
 ## Opt-in active PCIe consistency experiment
 
-The public V1 PCIe metrics still return `kNotSupported`: NVML exposes a raw
+The public V1 PCIe metrics now return `kNotImplemented` on NVIDIA: NVML exposes a raw
 value documented as KB/s, but the supplied documentation does not disambiguate
 the byte multiplier at the API. The NVIDIA
 [v565-to-v570 change log](https://docs.nvidia.com/deploy/nvml-api/latest/change-log.html)

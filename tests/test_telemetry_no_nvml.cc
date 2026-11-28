@@ -15,5 +15,8 @@ int main() {
   request.id = MetricId::kComputeUnitActiveRatio;
   t.Expect(Query(Device{Device::Type::kNvidia}, &request, 1, &result) == QueryStatus::kSuccess &&
       result.status == MetricStatus::kNotImplemented, "deferred metric without NVML");
+  request.id = MetricId::kPcieTxThroughput;
+  t.Expect(Query(Device{Device::Type::kNvidia}, &request, 1, &result) == QueryStatus::kSuccess &&
+      result.status == MetricStatus::kNotImplemented, "unimplemented PCIe without NVML");
   return t.ExitCode();
 }

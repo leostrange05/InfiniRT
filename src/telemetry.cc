@@ -62,6 +62,7 @@ bool Known(MetricId id) {
 }
 bool Deferred(MetricId id) {
   switch (id) {
+    case MetricId::kPcieTxThroughput: case MetricId::kPcieRxThroughput:
     case MetricId::kComputeUnitActiveRatio: case MetricId::kComputeUnitOccupancyRatio:
     case MetricId::kTensorActiveRatio: case MetricId::kMemoryControllerActiveRatio:
     case MetricId::kMemoryBandwidthUtilRatio: case MetricId::kMemoryReadThroughput:

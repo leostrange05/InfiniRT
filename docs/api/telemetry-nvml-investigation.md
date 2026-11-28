@@ -146,6 +146,45 @@ probes use process-local temporary baselines only and do not claim the printed
 candidate differences are portable rates. Results depend on all activity on
 the physical GPU, including other users.
 
-The probes were syntax-checked locally with the CUDA 12.6 official header, but
-have not been built on Linux or executed on the A100. Current A100 support,
-freshness, update cadence, permissions and runtime overhead remain unverified.
+## A100 probe observations, November 28, 2026
+
+The user supplied outputs from the above probes on two physical A100 80GB PCIe
+GPUs, driver 575.57.08 and NVML 12.575.57.08. The outputs are consistent with
+the probes introduced in `b45805b`; the pasted log does not itself include a
+Git revision check or the compiler invocation. These short, read-only
+observations do not validate other devices, driver versions or long-term
+stability. The test did not inject traffic or launch a workload; observed
+GPU-wide activity can include other users.
+
+| Physical GPU, nvidia-smi index | PCIe fields 197/198 | GPM device query | GPU and memory sample interval, median | Power sample interval, median |
+| --- | --- | --- | --- | --- |
+| `e6c1d11c-4b89-2b5f-5f76-af2a970c76a7`, 0 | Both success, `type=1` unsigned int | Success, `isSupportedDevice=0` | 200.781 ms | 20.0705 ms |
+| `1afeb16a-93de-e2f4-ad1d-d1667d5db370`, 1 | Both success, `type=1` unsigned int | Success, `isSupportedDevice=0` | 201.301 ms | 20.132 ms |
+
+PCIe fields increased on all six 500 ms-spaced observations for both devices.
+Their returned NVML type indicates a 32-bit unsigned *representation*, not a
+documented counter modulus or reset guarantee. No counter decrease was seen.
+The probe's candidate delta is not a verified throughput: these observations do
+not identify wrap, missed wraps, reset behavior, counter freshness, traffic
+scope, or an exact hardware interval. Do not use them to calibrate a conversion
+or infer support on other GPUs. The two-field query `call_us` was 274–413 µs on
+GPU 0 and 474–772 µs on GPU 1 over six calls each; these are end-to-end probe
+observations on a shared machine, not latency guarantees.
+
+Each GPU's first GPU/memory sample read returned 71 existing buffered samples;
+subsequent 500 ms polls returned 2–3 samples. On GPU 0, 83 observed GPU sample
+timestamp gaps ranged from 200.521 to 201.205 ms; GPU 1's 83 ranged from
+200.808 to 202.030 ms. Memory samples had the same timestamps in this run.
+Power returned 119 historical samples initially, followed by 25–26 per poll;
+244 observed gaps on GPU 0 ranged 18.510–21.834 ms, and 243 gaps on GPU 1
+ranged 19.318–20.849 ms. These are CPU sample timestamp spacings, not proven
+hardware statistical windows or guaranteed sampling periods. Power is retained
+as a raw unsigned value here; the per-sample unit remains to be established
+from an applicable official definition. GPU/memory two-call probe latencies
+were approximately 1.6–4.0 ms, power approximately 0.24–0.71 ms; the first
+read may include historical data and logging was performed on a shared system.
+These are not the existing NVML `Query` benchmark or DCGM performance results.
+
+GPM was conclusively reported unsupported by the capability query for these
+two devices in this environment. No GPM metrics were queried, and this result
+does not rule out a different native interface on other GPU architectures.

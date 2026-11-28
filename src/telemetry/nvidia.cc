@@ -178,14 +178,6 @@ class Batch {
     if (id == MetricId::kPciBusId) {
       Set(id, NVML_SUCCESS, bus_observation_time_ns_); String(id, bus_); return;
     }
-    // NVML documents KB/s without defining the byte multiplier, and its
-    // changelog records a throughput scale regression. Do not return a
-    // purported B/s value until the target driver's units are verified.
-    if (id == MetricId::kPcieTxThroughput || id == MetricId::kPcieRxThroughput) {
-      Set(id, NVML_ERROR_NOT_SUPPORTED, 0);
-      results_[static_cast<unsigned>(id)].backend_error = 0;
-      return;
-    }
     if (id == MetricId::kPcieLinkPayloadCapacity) {
       auto gen = Get(MetricId::kPcieLinkGeneration);
       if (gen.status != MetricStatus::kSuccess) {

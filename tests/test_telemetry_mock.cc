@@ -123,6 +123,12 @@ int main(int argc, char** argv) {
     t.Expect(ok && init_calls == 1, "concurrent first mapping");
     return t.ExitCode();
   }
+  MetricRequest pcie_only[] = {{MetricId::kPcieTxThroughput}, {MetricId::kPcieRxThroughput}};
+  MetricResult pcie_results[2]{};
+  t.Expect(Query(gpu, pcie_only, 2, pcie_results) == QueryStatus::kSuccess &&
+           pcie_results[0].status == MetricStatus::kNotImplemented &&
+           pcie_results[1].status == MetricStatus::kNotImplemented && init_calls == 0,
+           "unimplemented PCIe metrics do not initialize NVML");
   MetricRequest req[] = {{MetricId::kMemoryTotal}, {MetricId::kMemoryFree}, {MetricId::kMemoryUsedRatio},
       {MetricId::kComputeActiveRatio}, {MetricId::kMemoryActiveRatio}, {MetricId::kMemoryFree},
       {MetricId::kCoreClock}, {MetricId::kChipTemperature}, {MetricId::kPowerLimit},
@@ -131,6 +137,8 @@ int main(int argc, char** argv) {
   auto q = Query(gpu, req, 12, out);
   t.Expect(q == QueryStatus::kSuccess, "query status");
   t.Expect(out[11].status == MetricStatus::kNotSupported, "unknown metric");
+  t.Expect(out[10].status == MetricStatus::kNotImplemented && out[10].type == ValueType::kNone,
+           "PCIe throughput is not yet implemented");
   if (missing_library) {
     t.Expect(out[0].status == MetricStatus::kLibraryUnavailable, "missing library");
     return t.ExitCode();
@@ -166,8 +174,6 @@ int main(int argc, char** argv) {
   else
     t.Expect(out[8].status == MetricStatus::kNotSupported, "missing optional symbol");
   t.Expect(out[9].double_value == 123.456, "power conversion");
-  t.Expect(out[10].status == MetricStatus::kNotSupported && out[10].type == ValueType::kNone,
-           "pcie units not yet verified");
   MetricRequest bus_request{MetricId::kPciBusId};
   MetricResult bus_result{};
   t.Expect(Query(gpu, &bus_request, 1, &bus_result) == QueryStatus::kSuccess &&

@@ -27,7 +27,7 @@ structures and entry points; never reinterpret a V1 value or its zero timestamp.
 | MemoryControllerActiveRatio | Fraction of cycles the device memory interface sends or receives | DCGM profiling 1005 | Reserved; not implemented; not byte bandwidth / peak |
 | MemoryReadThroughput, MemoryWriteThroughput | Measured device-memory bytes/s by direction | No verified source yet | Reserved; not implemented |
 | MemoryBandwidthUtilRatio | Measured bytes/s against an explicitly documented capacity baseline | No verified compatible source yet | Reserved; not implemented |
-| PcieTxThroughput, PcieRxThroughput | GPU to host, host to GPU bytes/s | NVML byte counters or raw throughput | V1 IDs return `kNotSupported`; portable conversion/continuity semantics remain unverified |
+| PcieTxThroughput, PcieRxThroughput | GPU to host, host to GPU bytes/s | NVML byte counters or raw throughput | NVIDIA returns `kNotImplemented`; portable conversion/continuity semantics remain unverified |
 | PcieTxBandwidthRatio, PcieRxBandwidthRatio | Measured traffic divided by an explicit per-direction baseline | Needs reliable throughput | Reserved; not implemented |
 | NvlinkTxThroughput, NvlinkRxThroughput | Real interconnect traffic by direction | DCGM profiling or NVML counters, semantics to verify | Reserved; not implemented; current A100 pair has no direct NVLink |
 
