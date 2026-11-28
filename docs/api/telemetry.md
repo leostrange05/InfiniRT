@@ -87,14 +87,15 @@ at the API. The v565-to-v570 change log records a reverted fix for an earlier
 An independent probe on the target A100 obtained raw values, so the current
 `kNotSupported` status represents an unimplemented conversion, not proof that
 the hardware lacks PCIe telemetry.
-We do not infer an exact B/s conversion. PCIe IDs remain unsupported until the
-units and the behavior of the target driver have been verified. PCIe rates,
+We do not infer an exact B/s conversion or a universal driver correction from
+experiments. PCIe IDs remain unsupported until the documented semantics suffice
+for a portable implementation. PCIe rates,
 once implemented, represent measured traffic, not peak or remaining bandwidth.
 See [NVML device queries](https://docs.nvidia.com/deploy/nvml-api/latest/api/group__nvmlDeviceQueries.html)
 and its [change log](https://docs.nvidia.com/deploy/nvml-api/620/change-log.html).
 No HBM bandwidth, occupancy, Tensor Core or NVLink throughput is implemented.
 See [validation and performance tools](telemetry-validation.md) for the opt-in
-PCIe calibration experiment and low-overhead telemetry latency benchmark.
+PCIe consistency experiment and low-overhead telemetry latency benchmark.
 The appended IDs for SM activity, occupancy, tensor activity, memory controller
 activity, memory throughput/bandwidth, PCIe utilization and NVLink throughput
 are reserved and return `kNotImplemented` on NVIDIA. Their definitions and

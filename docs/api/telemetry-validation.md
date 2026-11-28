@@ -191,7 +191,7 @@ The DCGM probe and reserved performance metrics have not been compiled or
 tested against the target SDK. See [resource metrics](telemetry-resource-metrics.md)
 for the evidence, read-only environment check and optional experiments.
 
-## Opt-in active PCIe calibration experiment
+## Opt-in active PCIe consistency experiment
 
 The public V1 PCIe metrics still return `kNotSupported`: NVML exposes a raw
 value documented as KB/s, but the supplied documentation does not disambiguate
@@ -229,7 +229,7 @@ mappings, and frees its resources on exit.
 # Explicit opt-in: logical device 0, 400 ms in each direction.
 CUDA_DEVICE_ORDER=PCI_BUS_ID \
   /tmp/infinirt-telemetry-build/telemetry_pcie_experiment --run 0 400 \
-  | tee /tmp/infinirt-pcie-calibration.txt
+  | tee /tmp/infinirt-pcie-consistency.txt
 ```
 
 The output includes CUDA/NVML/driver versions, PCI ID and UUID, ten raw baseline
@@ -239,15 +239,10 @@ by host steady-clock time. `observed_bytes_per_raw_unit` divides that measured
 rate by the time-weighted raw NVML RX value for H2D or TX value for D2H; no
 conversion or pass/fail conclusion is imposed.
 
-To assess the multiplier, compare the ratio with the candidate scales 1000 and
-1024, and check for larger errors such as 1000x. Keep the full per-sample output,
-repeat both directions and controlled durations, and compare baseline and
-opposite-direction activity. NVML's GPU-centric counters can include other
-processes, protocol effects and PCIe traffic; 20 ms hardware windows do not
-align perfectly with completed-copy counters or polling, and clock/copy overhead
-can distort averages. The two candidate scales differ by only 2.4%; unless
-independent, repeatable uncertainty bounds are materially smaller than that gap,
-the experiment is inconclusive. Increase duration only with explicit permission
-for the testing window; do not assume subtracting a noisy baseline removes the
-error. A reliable scale must be established for each relevant driver/hardware
-combination before implementing the public B/s values.
+Use this experiment only to check whether independently documented semantics
+and direction appear consistent with measured activity. Keep raw output and
+compare both directions and baseline. NVML counters can include other users,
+protocol effects and other traffic; 20 ms windows do not align exactly with
+completed-copy counts. Do not fit a conversion multiplier or assume that a
+result on this A100 applies to other GPUs or drivers. A discrepancy prompts
+further investigation; it does not establish a universal correction factor.

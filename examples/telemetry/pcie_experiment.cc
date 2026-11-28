@@ -1,4 +1,4 @@
-// Opt-in, bounded PCIe calibration experiment. Never run automatically.
+// Opt-in, bounded PCIe consistency experiment. Never run automatically.
 #include <cuda_runtime_api.h>
 #include <nvml.h>
 #include <dlfcn.h>

@@ -27,7 +27,7 @@ structures and entry points; never reinterpret a V1 value or its zero timestamp.
 | MemoryControllerActiveRatio | Fraction of cycles the device memory interface sends or receives | DCGM profiling 1005 | Reserved; not implemented; not byte bandwidth / peak |
 | MemoryReadThroughput, MemoryWriteThroughput | Measured device-memory bytes/s by direction | No verified source yet | Reserved; not implemented |
 | MemoryBandwidthUtilRatio | Measured bytes/s against an explicitly documented capacity baseline | No verified compatible source yet | Reserved; not implemented |
-| PcieTxThroughput, PcieRxThroughput | GPU to host, host to GPU bytes/s | NVML raw throughput | V1 IDs return `kNotSupported`; raw API works on the A100, scale not verified |
+| PcieTxThroughput, PcieRxThroughput | GPU to host, host to GPU bytes/s | NVML byte counters or raw throughput | V1 IDs return `kNotSupported`; portable conversion/continuity semantics remain unverified |
 | PcieTxBandwidthRatio, PcieRxBandwidthRatio | Measured traffic divided by an explicit per-direction baseline | Needs reliable throughput | Reserved; not implemented |
 | NvlinkTxThroughput, NvlinkRxThroughput | Real interconnect traffic by direction | DCGM profiling or NVML counters, semantics to verify | Reserved; not implemented; current A100 pair has no direct NVLink |
 
@@ -44,7 +44,9 @@ scope and unit verification. NVML reports PCIe throughput as KB/s over a
 its [change log](https://docs.nvidia.com/deploy/nvml-api/latest/change-log.html)
 also records an earlier 1000x regression and revert. The original A100 probe
 does not establish a multiplier. Do not multiply by 1000 or 1024 without
-adequate target-driver evidence. See the opt-in calibration below.
+documented semantics. Experiments check consistency and cannot establish a
+universal conversion coefficient. See the independent native NVML probes in
+[NVML investigation](telemetry-nvml-investigation.md).
 
 ## DCGM investigation and lifecycle
 
@@ -134,11 +136,11 @@ establish the hardware measurement window or isolate other clients' traffic.
    and latency benchmark. Compare PCIe negotiated generation/width with
    `nvidia-smi -q`; compare mapping and other metrics on both GPUs. New link
    capacity is a theoretical calculation, not a throughput measurement.
-2. With an approved idle window, run the separately gated H2D/D2H calibration
-   in [validation](telemetry-validation.md#opt-in-active-pcie-calibration-experiment).
+2. With an approved idle window, run the separately gated H2D/D2H consistency
+   experiment in [validation](telemetry-validation.md#opt-in-active-pcie-consistency-experiment).
    Repeat across directions, rates and durations; retain raw samples, versions,
-   timings and uncertainty. The 2.4% difference between 1000 and 1024 needs
-   tighter error bounds; observed directional changes alone cannot prove units.
+   timings and uncertainty. Observed directional changes cannot establish a
+   conversion rule for other devices and drivers.
 3. Once a compatible DCGM runtime is available and counter ownership agreed,
    test an independent watch lifecycle before implementing any adapter. Measure
    first valid sample delay, sample timestamp changes, age and missing/blank
