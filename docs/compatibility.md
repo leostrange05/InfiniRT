@@ -21,6 +21,11 @@ The stable user-facing surface is:
 - `infini::rt::runtime` types, dispatching functions, and constants documented in
   [Runtime API](api/runtime.md)
 
+The independent [hardware telemetry API](api/telemetry.md) is exposed through
+`<infini/rt/telemetry.h>` and links through the same `InfiniRT::infinirt` target.
+Its V1 data structures and metric IDs follow the versioning rules documented on
+that page.
+
 ## Implementation-Facing Headers
 
 Installed headers under `infini/rt/detail/*` are generated to support the public

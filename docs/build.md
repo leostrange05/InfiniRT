@@ -18,6 +18,9 @@ InfiniRT uses CMake and C++17.
 -DINFINI_RT_BUILD_TESTING=ON
 -DINFINI_RT_BUILD_PERFORMANCE_TESTING=ON
 -DINFINI_RT_BUILD_DOCS=ON
+-DINFINI_RT_ENABLE_NVML=ON
+-DINFINI_RT_BUILD_TELEMETRY_EXAMPLE=ON
+-DINFINI_RT_BUILD_TELEMETRY_EXPERIMENTS=OFF
 ```
 
 Only one GPU backend can be enabled in a build. CPU can be enabled together
@@ -54,11 +57,21 @@ The NVIDIA backend requires the CUDA toolkit. The installed public headers may
 include CUDA headers, so consumers also need access to the CUDA include
 directory when compiling against an NVIDIA build.
 
+NVML headers are optional for the independent telemetry adapter. When the
+adapter is built, it loads NVML at runtime rather than linking it as a required
+library. The telemetry example and PCIe experiment are opt-in build targets;
+the experiment also requires an explicit run flag before it transfers data.
+See [telemetry validation](api/telemetry-validation.md) for test commands,
+performance results and the distinction between read-only and active tests.
+
 ## Generated Public Headers
 
 During CMake configuration, InfiniRT generates backend-specific public headers
 under `generated/include`. The generated headers match the backend options used
 for that build and are installed with the hand-written headers.
+
+Generation writes into the source tree. Use separate source copies when building
+different backend configurations, or reconfigure before switching between them.
 
 The recommended consumer include remains:
 

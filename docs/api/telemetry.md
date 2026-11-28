@@ -61,11 +61,13 @@ and tested on two A100 80GB PCIe GPUs with driver 575.57.08, with MIG disabled.
 All metrics above except PCIe throughput returned success on both devices.
 UUID and PCI address mapping matched `nvidia-smi` for both GPUs under
 `CUDA_VISIBLE_DEVICES=0,1`, `1,0`, and `1`, using `CUDA_DEVICE_ORDER=PCI_BUS_ID`.
-The example's short four-thread query check passed for both devices. It checks
-query status, device-name status and preservation of each thread's current
-device; it is not a long-duration stability or performance test. The main
-thread reported current device index 0 before and after each query. Other GPU models,
-driver versions, MIG devices, and long-running workloads remain unverified.
+The example's short four-thread query check passed for both devices. A separate
+test set the current device to index 1, queried device 0 and verified that the
+current device stayed at index 1. CPU-only and NVML-disabled configurations also
+passed their selected tests, with the current-device test skipped in the latter.
+Other GPU models, driver versions, MIG devices, and long-running workloads remain
+unverified. See [recorded validation](telemetry-validation.md#recorded-validation)
+for environment details, test scope and observed latency.
 
 CPU telemetry is unsupported. Ascend, Cambricon, MetaX, Moore, and Iluvatar
 telemetry are not implemented; SDK availability does not mean the InfiniRT

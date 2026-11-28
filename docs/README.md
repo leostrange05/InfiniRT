@@ -5,11 +5,14 @@ starts with the public runtime surface available today and is intended to grow
 with lower-level backend capabilities and higher-level user-facing features as
 they are added.
 
-The supported public include entry is:
+The public runtime and core types are available through:
 
 ```cpp
 #include <infini/rt.h>
 ```
+
+The independent hardware telemetry API is included separately with
+`<infini/rt/telemetry.h>`.
 
 Start with these pages:
 
@@ -19,6 +22,9 @@ Start with these pages:
   backends.
 - [Runtime API](api/runtime.md): the runtime namespace and backend dispatch
   model.
+- [Hardware telemetry](api/telemetry.md): explicit-device metrics, statuses and
+  sampling semantics; [validation and performance](api/telemetry-validation.md)
+  describes the tested configurations and optional tools.
 - [Core Types](api/core-types.md): `Device`, `DataType`, and `TensorView`.
 - [Backends](backends.md): supported backend options and API support notes.
 - [Compatibility](compatibility.md): stable API boundary and internal headers.

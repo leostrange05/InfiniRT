@@ -1,9 +1,59 @@
 # Telemetry validation and performance tools
 
 The V1 API and its current support status are described in
-[telemetry.md](telemetry.md). The tools below are new and **have not yet been
-run against real CUDA/NVML headers or hardware**. All paths are examples.
-Never install into an existing InfiniCore environment.
+[telemetry.md](telemetry.md). The read-only NVIDIA validation and performance
+tool have been run on the A100 environment recorded below. The active PCIe
+experiment has only been exercised with test stubs, not with real CUDA/NVML
+headers or hardware. All paths are examples. Never install into an existing
+InfiniCore environment.
+
+## Recorded validation
+
+On November 28, 2026, revision `6e46a33` was tested in a Linux Docker
+environment with two NVIDIA A100 80GB PCIe GPUs, MIG disabled, NVIDIA driver
+575.57.08, CUDA Toolkit 12.9.86, GCC 11.4, CMake 3.27.6, Ninja 1.13.0 and
+Python 3.10.12. The selected telemetry and install-consumer tests produced:
+
+| Configuration | Result | Scope |
+| --- | --- | --- |
+| NVIDIA + CPU, NVML enabled | 14 passed | Selected telemetry tests, test install and install consumer; real-device current-device test passed |
+| CPU-only | 12 passed | Selected telemetry tests, test install and install consumer |
+| NVIDIA + CPU, NVML disabled | 13 passed, 1 skipped | Real-library NVML-disabled integration passed; current-device test skipped because the adapter was disabled |
+
+The real-device test set the current device to logical index 1, queried index 0
+and verified that index 1 remained current. With `CUDA_DEVICE_ORDER=PCI_BUS_ID`,
+the example also matched UUID and PCI address under `CUDA_VISIBLE_DEVICES=0,1`,
+`1,0` and `1`; the short four-thread checks passed on both GPUs. The build's
+ELF `NEEDED` entries did not include `libnvidia-ml.so.1`.
+
+These results cover the selected tests, not the complete InfiniRT test suite.
+The missing-runtime-library and missing-symbol paths were exercised using test
+stubs, and the NVML-disabled integration tested an explicitly disabled adapter.
+An environment actually missing NVML headers or the runtime library was not
+tested. MIG-enabled hardware, other NVIDIA models and drivers, and long-running
+stability remain unverified. The active PCIe experiment was not run on hardware.
+
+### Observed read-only latency
+
+Two fresh-process runs of `perf_telemetry 30` on the same shared A100 server
+gave the following values. Times are microseconds; the first two rows are one
+observation per process, not percentiles.
+
+| Measurement | Run 1 | Run 2 |
+| --- | ---: | ---: |
+| GPU 0 first query, process cold | 82797.68 | 95332.99 |
+| GPU 1 first query, process already initialized | 9267.63 | 9108.12 |
+| GPU 0 single metric P50 / P95 / P99 | 6.60 / 6.73 / 6.83 | 6.60 / 6.70 / 6.86 |
+| GPU 0 nine-metric batch P50 / P95 / P99 | 11.40 / 11.48 / 11.48 | 11.37 / 11.43 / 11.45 |
+| Two GPUs, sequential batches P50 / P95 / P99 | 23.68 / 23.81 / 23.91 | 23.26 / 23.42 / 23.43 |
+
+The benchmark uses `steady_clock`, three warmups, and nearest-rank percentiles;
+with 30 samples P99 is the largest sample. The two-GPU measurement is the
+duration of two sequential queries, including measurement overhead. These are
+observations on a shared server, not latency guarantees or evidence about
+long-term tail latency. CUDA/NVML driver state may already be warm outside the
+measured process. Applications with latency-sensitive paths should choose when
+to initialize and query telemetry accordingly.
 
 ## Read-only validation
 
@@ -14,7 +64,7 @@ Configure an NVIDIA + CPU build with `INFINI_RT_BUILD_TESTING=ON` and
 cmake --build /tmp/infinirt-telemetry-build -j4
 ctest --test-dir /tmp/infinirt-telemetry-build --output-on-failure \
   -R '^(test_telemetry.*|test_install_consumer)$'
-ctest --test-dir /tmp/infinirt-telemetry-build --output-on-failure \
+ctest --test-dir /tmp/infinirt-telemetry-build -V \
   -R '^perf_telemetry$'
 ```
 
@@ -57,6 +107,79 @@ explicitly disabled (or its header unavailable),
 `test_telemetry_no_nvml_integration` checks the actual shared library's fallback
 when an NVIDIA device is visible. Missing-device tests report `SKIP:` rather
 than claiming a hardware pass.
+
+For a container whose repository has a different owner, create the archive on
+the host instead of changing Git's global `safe.directory` configuration or
+running Git in the container. For example, on the host, set the repository and
+container identifiers, confirm `git status` and `git rev-parse --short HEAD`,
+then create and copy an archive:
+
+```sh
+TELEMETRY_REPO="$HOME/path/to/InfiniRT"
+TELEMETRY_CONTAINER="YOUR_CONTAINER_ID"
+TELEMETRY_ARCHIVE=$(mktemp /tmp/infinirt-source.XXXXXX)
+
+git -C "$TELEMETRY_REPO" archive --format=tar \
+  --output="$TELEMETRY_ARCHIVE" HEAD
+ls -lh "$TELEMETRY_ARCHIVE"
+sudo docker cp "$TELEMETRY_ARCHIVE" "$TELEMETRY_CONTAINER:/tmp/"
+sudo docker exec -it "$TELEMETRY_CONTAINER" \
+  env "TELEMETRY_ARCHIVE_PATH=/tmp/$(basename "$TELEMETRY_ARCHIVE")" bash
+```
+
+Only continue after confirming the archive was created and copied. In the
+container shell, unpack it into separate directories:
+
+```sh
+TELEMETRY_CPU_SRC=$(mktemp -d /tmp/infinirt-cpu-src.XXXXXX)
+TELEMETRY_NO_NVML_SRC=$(mktemp -d /tmp/infinirt-no-nvml-src.XXXXXX)
+tar -xf "$TELEMETRY_ARCHIVE_PATH" -C "$TELEMETRY_CPU_SRC"
+tar -xf "$TELEMETRY_ARCHIVE_PATH" -C "$TELEMETRY_NO_NVML_SRC"
+ls -l "$TELEMETRY_CPU_SRC/CMakeLists.txt" \
+      "$TELEMETRY_NO_NVML_SRC/CMakeLists.txt"
+```
+
+`git archive HEAD` includes committed files only, not local edits or untracked
+files. The source copies do not modify the existing container checkout.
+
+For CPU-only, configure and test one of the copies with a fresh build directory:
+
+```sh
+TELEMETRY_CPU_BUILD=$(mktemp -d /tmp/infinirt-cpu-build.XXXXXX)
+cmake -S "$TELEMETRY_CPU_SRC" -B "$TELEMETRY_CPU_BUILD" -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DWITH_CPU=ON -DWITH_NVIDIA=OFF \
+  -DAUTO_DETECT_DEVICES=OFF -DINFINI_RT_BUILD_TESTING=ON \
+  -DINFINI_RT_BUILD_PERFORMANCE_TESTING=OFF \
+  -DINFINI_RT_BUILD_TELEMETRY_EXPERIMENTS=OFF \
+  -DCMAKE_INSTALL_PREFIX=/tmp/infinirt-telemetry-cpu-install
+cmake --build "$TELEMETRY_CPU_BUILD" -j4
+ctest --test-dir "$TELEMETRY_CPU_BUILD" --output-on-failure \
+  -R '^(test_telemetry.*|test_install_consumer)$'
+```
+
+For an NVIDIA + CPU build with the NVML adapter disabled, use the other copy.
+Set the CUDA paths and architecture for the target system; for the recorded
+A100 environment they were:
+
+```sh
+TELEMETRY_NO_NVML_BUILD=$(mktemp -d /tmp/infinirt-no-nvml-build.XXXXXX)
+cmake -S "$TELEMETRY_NO_NVML_SRC" -B "$TELEMETRY_NO_NVML_BUILD" -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.9/bin/nvcc \
+  -DCUDAToolkit_ROOT=/usr/local/cuda-12.9 -DCMAKE_CUDA_ARCHITECTURES=80 \
+  -DWITH_CPU=ON -DWITH_NVIDIA=ON -DAUTO_DETECT_DEVICES=OFF \
+  -DINFINI_RT_ENABLE_NVML=OFF -DINFINI_RT_BUILD_TESTING=ON \
+  -DINFINI_RT_BUILD_PERFORMANCE_TESTING=OFF \
+  -DINFINI_RT_BUILD_TELEMETRY_EXPERIMENTS=OFF \
+  -DCMAKE_INSTALL_PREFIX=/tmp/infinirt-telemetry-no-nvml-install
+cmake --build "$TELEMETRY_NO_NVML_BUILD" -j4
+CUDA_DEVICE_ORDER=PCI_BUS_ID ctest --test-dir "$TELEMETRY_NO_NVML_BUILD" \
+  --output-on-failure -R '^(test_telemetry.*|test_install_consumer)$'
+```
+
+Check that configuration and build succeed before running CTest. `No tests were
+found` is not a successful validation. The test installer uses a temporary
+prefix under the build tree.
 
 ## Opt-in active PCIe calibration experiment
 
