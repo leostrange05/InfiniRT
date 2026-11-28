@@ -69,3 +69,7 @@ unit verification; MIG and other NVIDIA devices and driver versions remain
 unverified. CPU telemetry is unsupported, and other vendor telemetry adapters
 are not implemented. Runtime support in the table above does not imply telemetry
 support. See [validation details](api/telemetry-validation.md#recorded-validation).
+Current PCIe generation, width and a Gen1–5 theoretical capacity were added
+after that validation and require a new build and A100 test. Fine-grained
+DCGM metrics are reserved, not implemented; see the
+[resource metrics investigation](api/telemetry-resource-metrics.md).

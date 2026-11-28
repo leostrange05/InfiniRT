@@ -87,6 +87,9 @@ add_test(NAME test_telemetry_init_failure COMMAND test_telemetry_mock init-failu
 add_test(NAME test_telemetry_uuid_mismatch COMMAND test_telemetry_mock mismatch)
 add_test(NAME test_telemetry_power_limit COMMAND test_telemetry_mock power-limit)
 add_test(NAME test_telemetry_concurrent_first COMMAND test_telemetry_mock concurrent-first)
+foreach(_case non-mig non-mig-mismatch mig-permission link-missing link-permission link-gen1 link-gen2 link-gen3 link-gen5 link-gen6 link-zero)
+    add_test(NAME test_telemetry_${_case} COMMAND test_telemetry_mock ${_case})
+endforeach()
 add_executable(test_telemetry_no_nvml test_telemetry_no_nvml.cc
     ${PROJECT_SOURCE_DIR}/src/telemetry.cc)
 target_include_directories(test_telemetry_no_nvml PRIVATE ${PROJECT_SOURCE_DIR}/tests/telemetry_mock ${PROJECT_SOURCE_DIR}/tests

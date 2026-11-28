@@ -21,6 +21,9 @@ constexpr Description metrics[] = {
   {MetricId::kComputeActiveRatio,"ComputeActiveRatio","ratio"}, {MetricId::kMemoryActiveRatio,"MemoryActiveRatio","ratio"},
   {MetricId::kCoreClock,"CoreClock","MHz"}, {MetricId::kMemoryClock,"MemoryClock","MHz"},
   {MetricId::kPcieTxThroughput,"PcieTxThroughput","B/s"}, {MetricId::kPcieRxThroughput,"PcieRxThroughput","B/s"},
+  {MetricId::kPcieLinkGeneration,"PcieLinkGeneration","generation"},
+  {MetricId::kPcieLinkWidth,"PcieLinkWidth","lanes"},
+  {MetricId::kPcieLinkPayloadCapacity,"PcieLinkPayloadCapacity","B/s"},
   {MetricId::kPowerUsage,"PowerUsage","W"}, {MetricId::kChipTemperature,"ChipTemperature","C"},
   {MetricId::kPowerLimit,"PowerLimit","W"}
 };

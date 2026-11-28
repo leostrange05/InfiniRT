@@ -181,6 +181,16 @@ Check that configuration and build succeed before running CTest. `No tests were
 found` is not a successful validation. The test installer uses a temporary
 prefix under the build tree.
 
+## Second-stage additions
+
+The historical A100 and Linux results in this document predate the added PCIe
+link-generation, width and capacity metrics and the non-MIG mapping change.
+Those additions have only been exercised with controlled Windows mock tests;
+repeat the Linux builds and A100 checks before describing them as validated.
+The DCGM probe and reserved performance metrics have not been compiled or
+tested against the target SDK. See [resource metrics](telemetry-resource-metrics.md)
+for the evidence, read-only environment check and optional experiments.
+
 ## Opt-in active PCIe calibration experiment
 
 The public V1 PCIe metrics still return `kNotSupported`: NVML exposes a raw

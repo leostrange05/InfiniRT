@@ -15,6 +15,14 @@ enum class MetricId : std::uint32_t {
   kComputeActiveRatio = 7, kMemoryActiveRatio = 8, kCoreClock = 9,
   kMemoryClock = 10, kPcieTxThroughput = 11, kPcieRxThroughput = 12,
   kPowerUsage = 13, kChipTemperature = 14, kPowerLimit = 15,
+  kPcieLinkGeneration = 16, kPcieLinkWidth = 17,
+  kPcieLinkPayloadCapacity = 18,
+  kComputeUnitActiveRatio = 19, kComputeUnitOccupancyRatio = 20,
+  kTensorActiveRatio = 21, kMemoryControllerActiveRatio = 22,
+  kMemoryBandwidthUtilRatio = 23, kMemoryReadThroughput = 24,
+  kMemoryWriteThroughput = 25, kPcieTxBandwidthRatio = 26,
+  kPcieRxBandwidthRatio = 27, kNvlinkTxThroughput = 28,
+  kNvlinkRxThroughput = 29,
 };
 enum class QueryStatus : std::uint32_t {
   kSuccess = 0, kInvalidArgument = 1, kInvalidDevice = 2, kError = 3,

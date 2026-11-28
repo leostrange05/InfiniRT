@@ -16,8 +16,15 @@ bool missing_library = false;
 bool fail_init = false;
 bool mismatch_uuid = false;
 bool power_limit_available = false;
+bool mig_unsupported = false;
+bool mig_permission = false;
+bool link_symbols_missing = false;
+bool link_permission = false;
+unsigned int link_generation = 4;
+unsigned int link_width = 16;
 std::atomic<int> memory_calls{0}, utilization_calls{0}, name_calls{0}, init_calls{0};
 std::atomic<int> properties_calls{0}, bus_calls{0}, handle_calls{0};
+std::atomic<int> link_gen_calls{0}, link_width_calls{0};
 bool mig_enabled = false;
 }
 cudaError_t cudaGetDeviceCount(int* n) { *n = 2; return 0; }
@@ -38,12 +45,21 @@ nvmlReturn_t nvmlDeviceGetUUID(nvmlDevice_t p, char* out, unsigned int n) {
   std::snprintf(out, n, "GPU-00000000-0000-0000-0000-00000000000%zu", mismatch_uuid ? 9 : reinterpret_cast<std::size_t>(p)-1); return NVML_SUCCESS;
 }
 nvmlReturn_t nvmlDeviceGetMigMode(nvmlDevice_t, unsigned int* current, unsigned int* pending) {
+  if (mig_unsupported) return NVML_ERROR_NOT_SUPPORTED;
+  if (mig_permission) return NVML_ERROR_NO_PERMISSION;
   *current = mig_enabled ? 1 : 0; *pending = *current; return NVML_SUCCESS;
 }
 nvmlReturn_t nvmlDeviceGetName(nvmlDevice_t, char* out, unsigned int n) { ++name_calls; std::snprintf(out, n, "fake GPU"); return NVML_SUCCESS; }
 nvmlReturn_t nvmlDeviceGetMemoryInfo(nvmlDevice_t, nvmlMemory_t* m) { ++memory_calls; *m = {1000, 1000, 0}; return NVML_SUCCESS; }
 nvmlReturn_t nvmlDeviceGetUtilizationRates(nvmlDevice_t, nvmlUtilization_t* u) { ++utilization_calls; *u = {0, 75}; return NVML_SUCCESS; }
 nvmlReturn_t nvmlDeviceGetClockInfo(nvmlDevice_t, nvmlClockType_t, unsigned int*) { return NVML_ERROR_NO_PERMISSION; }
+nvmlReturn_t nvmlDeviceGetCurrPcieLinkGeneration(nvmlDevice_t, unsigned int* value) {
+  ++link_gen_calls; *value = link_generation;
+  return link_permission ? NVML_ERROR_NO_PERMISSION : NVML_SUCCESS;
+}
+nvmlReturn_t nvmlDeviceGetCurrPcieLinkWidth(nvmlDevice_t, unsigned int* value) {
+  ++link_width_calls; *value = link_width; return NVML_SUCCESS;
+}
 nvmlReturn_t nvmlDeviceGetPcieThroughput(nvmlDevice_t, nvmlPcieUtilCounter_t, unsigned int* v) { *v = 42; return NVML_SUCCESS; }
 nvmlReturn_t nvmlDeviceGetPowerUsage(nvmlDevice_t, unsigned int* v) { *v = 123456; return NVML_SUCCESS; }
 nvmlReturn_t nvmlDeviceGetTemperature(nvmlDevice_t, nvmlTemperatureSensors_t, unsigned int*) { return NVML_ERROR_UNKNOWN; }
@@ -53,6 +69,10 @@ void* dlsym(void*, const char* name) {
   // Deliberately omit the power-limit symbol to test optional-symbol handling.
   if (power_limit_available && std::strcmp(name, "nvmlDeviceGetPowerManagementLimit") == 0)
     return reinterpret_cast<void*>(&nvmlDeviceGetPowerManagementLimit);
+  if (!link_symbols_missing && std::strcmp(name, "nvmlDeviceGetCurrPcieLinkGeneration") == 0)
+    return reinterpret_cast<void*>(&nvmlDeviceGetCurrPcieLinkGeneration);
+  if (!link_symbols_missing && std::strcmp(name, "nvmlDeviceGetCurrPcieLinkWidth") == 0)
+    return reinterpret_cast<void*>(&nvmlDeviceGetCurrPcieLinkWidth);
 #define SYMBOL(n) if (std::strcmp(name, #n) == 0) return reinterpret_cast<void*>(&n)
   SYMBOL(nvmlInit_v2); SYMBOL(nvmlDeviceGetHandleByPciBusId_v2); SYMBOL(nvmlDeviceGetUUID);
   SYMBOL(nvmlDeviceGetMigMode);
@@ -68,6 +88,18 @@ int main(int argc, char** argv) {
   fail_init = argc > 1 && std::string(argv[1]) == "init-failure";
   mismatch_uuid = argc > 1 && std::string(argv[1]) == "mismatch";
   power_limit_available = argc > 1 && std::string(argv[1]) == "power-limit";
+  const std::string mode = argc > 1 ? argv[1] : "";
+  mig_unsupported = mode == "non-mig" || mode == "non-mig-mismatch";
+  mig_permission = mode == "mig-permission";
+  mismatch_uuid |= mode == "non-mig-mismatch";
+  link_symbols_missing = mode == "link-missing";
+  link_permission = mode == "link-permission";
+  if (mode == "link-gen1") link_generation = 1;
+  if (mode == "link-gen2") link_generation = 2;
+  if (mode == "link-gen3") link_generation = 3;
+  if (mode == "link-gen5") link_generation = 5;
+  if (mode == "link-gen6") link_generation = 6;
+  if (mode == "link-zero") link_width = 0;
   const Device gpu{Device::Type::kNvidia, 0};
   if (argc > 1 && std::string(argv[1]) == "concurrent-first") {
     std::atomic<bool> ok{true};
@@ -111,6 +143,15 @@ int main(int argc, char** argv) {
     t.Expect(out[0].status == MetricStatus::kDeviceUnmappable && memory_calls == 0, "uuid mismatch");
     return t.ExitCode();
   }
+  if (mig_permission) {
+    t.Expect(out[0].status == MetricStatus::kPermissionDenied && memory_calls == 0,
+             "MIG query permission denied");
+    return t.ExitCode();
+  }
+  if (mig_unsupported) {
+    t.Expect(out[0].status == MetricStatus::kSuccess, "non-MIG physical device");
+    return t.ExitCode();
+  }
   t.Expect(init_calls == 1 && memory_calls == 1 && utilization_calls == 1 && name_calls == 0, "batch call reuse");
   t.Expect(out[0].uint64_value == 1000 && out[1].uint64_value == 1000, "memory");
   t.Expect(out[2].status == MetricStatus::kSuccess && out[2].double_value == 0, "zero used ratio");
@@ -139,7 +180,7 @@ int main(int argc, char** argv) {
            "cached PCI observation time");
   t.Expect(properties_calls == 1 && bus_calls == 1 && handle_calls == 1,
            "cached mapping avoids repeated CUDA and NVML lookups");
-  MetricRequest unknown[] = {{static_cast<MetricId>(0)}, {static_cast<MetricId>(16)},
+  MetricRequest unknown[] = {{static_cast<MetricId>(0)}, {static_cast<MetricId>(30)},
                              {static_cast<MetricId>(std::numeric_limits<std::uint32_t>::max())}};
   MetricResult unknown_results[3]{};
   t.Expect(Query(gpu, unknown, 3, unknown_results) == QueryStatus::kSuccess &&
@@ -147,6 +188,46 @@ int main(int argc, char** argv) {
            unknown_results[1].status == MetricStatus::kNotSupported &&
            unknown_results[2].status == MetricStatus::kNotSupported,
            "metric ID boundaries");
+  MetricRequest planned[] = {{MetricId::kComputeUnitActiveRatio},
+      {MetricId::kMemoryControllerActiveRatio}, {MetricId::kPcieTxBandwidthRatio}};
+  MetricResult planned_results[3]{};
+  t.Expect(Query(gpu, planned, 3, planned_results) == QueryStatus::kSuccess &&
+           planned_results[0].status == MetricStatus::kNotImplemented &&
+           planned_results[1].status == MetricStatus::kNotImplemented &&
+           planned_results[2].status == MetricStatus::kNotImplemented,
+           "unimplemented metrics have explicit status");
+  MetricRequest links[] = {{MetricId::kPcieLinkGeneration}, {MetricId::kPcieLinkWidth},
+                           {MetricId::kPcieLinkPayloadCapacity}, {MetricId::kPcieLinkGeneration}};
+  MetricResult link_results[4]{};
+  t.Expect(Query(gpu, links, 4, link_results) == QueryStatus::kSuccess, "PCIe link query");
+  if (link_symbols_missing) {
+    t.Expect(link_results[0].status == MetricStatus::kNotSupported &&
+             link_results[1].status == MetricStatus::kNotSupported &&
+             link_results[2].status == MetricStatus::kNotSupported,
+             "missing PCIe link symbols");
+  } else if (link_permission) {
+    t.Expect(link_results[0].status == MetricStatus::kPermissionDenied &&
+             link_results[1].status == MetricStatus::kSuccess &&
+             link_results[2].status == MetricStatus::kPermissionDenied,
+             "PCIe generation failure is independent");
+  } else {
+    t.Expect(link_results[0].status == MetricStatus::kSuccess &&
+             link_results[0].uint64_value == link_generation &&
+             link_results[1].uint64_value == link_width &&
+             link_gen_calls == 1 && link_width_calls == 1,
+             "PCIe link values and batch reuse");
+    if (mode == "link-gen6")
+      t.Expect(link_results[2].status == MetricStatus::kNotSupported, "unsupported PCIe encoding");
+    else if (mode == "link-zero")
+      t.Expect(link_results[2].status == MetricStatus::kQueryFailed, "zero PCIe width");
+    else if (link_generation >= 1 && link_generation <= 5) {
+      constexpr std::uint64_t expected[] = {0, 4000000000ULL, 8000000000ULL,
+          15753846153ULL, 31507692307ULL, 63015384615ULL};
+      t.Expect(link_results[2].status == MetricStatus::kSuccess &&
+               link_results[2].uint64_value == expected[link_generation],
+               "PCIe encoded capacity");
+    }
+  }
   t.Expect(Query(Device{Device::Type::kNvidia, 5}, req, 1, out) == QueryStatus::kInvalidDevice, "invalid gpu");
   mig_enabled = true;
   t.Expect(Query(Device{Device::Type::kNvidia, 1}, req, 1, out) == QueryStatus::kSuccess && out[0].status == MetricStatus::kDeviceUnmappable, "MIG refused");

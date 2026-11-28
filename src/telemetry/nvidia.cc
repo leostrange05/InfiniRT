@@ -50,6 +50,8 @@ struct Nvml {
   decltype(&nvmlDeviceGetMemoryInfo) memory = nullptr;
   decltype(&nvmlDeviceGetUtilizationRates) utilization = nullptr;
   decltype(&nvmlDeviceGetClockInfo) clock = nullptr;
+  decltype(&nvmlDeviceGetCurrPcieLinkGeneration) pcie_generation = nullptr;
+  decltype(&nvmlDeviceGetCurrPcieLinkWidth) pcie_width = nullptr;
   decltype(&nvmlDeviceGetPowerUsage) power = nullptr;
   decltype(&nvmlDeviceGetTemperature) temperature = nullptr;
   decltype(&nvmlDeviceGetPowerManagementLimit) power_limit = nullptr;
@@ -70,6 +72,8 @@ struct Nvml {
     LOAD(memory, "nvmlDeviceGetMemoryInfo");
     LOAD(utilization, "nvmlDeviceGetUtilizationRates");
     LOAD(clock, "nvmlDeviceGetClockInfo");
+    LOAD(pcie_generation, "nvmlDeviceGetCurrPcieLinkGeneration");
+    LOAD(pcie_width, "nvmlDeviceGetCurrPcieLinkWidth");
     LOAD(power, "nvmlDeviceGetPowerUsage");
     LOAD(temperature, "nvmlDeviceGetTemperature");
     LOAD(power_limit, "nvmlDeviceGetPowerManagementLimit");
@@ -106,9 +110,9 @@ Mapping Map(Nvml& nvml, int index) {
   if (!nvml.mig_mode) return {MetricStatus::kDeviceUnmappable, nullptr, 0, {}, 0};
   unsigned int current = 0, pending = 0;
   status = nvml.mig_mode(handle, &current, &pending);
-  if (status == NVML_ERROR_NOT_SUPPORTED)
-    return {MetricStatus::kDeviceUnmappable, nullptr, static_cast<int>(status), {}, 0};
-  if (status != NVML_SUCCESS)
+  // NVML documents NOT_SUPPORTED as the device not supporting MIG. A UUID
+  // match is still required; all other errors retain their failure status.
+  if (status != NVML_SUCCESS && status != NVML_ERROR_NOT_SUPPORTED)
     return {Status(status), nullptr, static_cast<int>(status), {}, 0};
   if (status == NVML_SUCCESS && current != 0)
     return {MetricStatus::kDeviceUnmappable, nullptr, 0, {}, 0};
@@ -182,6 +186,37 @@ class Batch {
       results_[static_cast<unsigned>(id)].backend_error = 0;
       return;
     }
+    if (id == MetricId::kPcieLinkPayloadCapacity) {
+      auto gen = Get(MetricId::kPcieLinkGeneration);
+      if (gen.status != MetricStatus::kSuccess) {
+        auto& out = results_[static_cast<unsigned>(id)];
+        out = gen; out.id = id; done_[static_cast<unsigned>(id)] = true; return;
+      }
+      auto width = Get(MetricId::kPcieLinkWidth);
+      if (width.status != MetricStatus::kSuccess) {
+        auto& out = results_[static_cast<unsigned>(id)];
+        out = width; out.id = id; done_[static_cast<unsigned>(id)] = true; return;
+      }
+      auto time = gen.observation_time_ns > width.observation_time_ns
+                      ? gen.observation_time_ns : width.observation_time_ns;
+      if (gen.uint64_value == 0 || width.uint64_value == 0 || width.uint64_value > 32) {
+        Set(id, NVML_ERROR_UNKNOWN, time);
+        results_[static_cast<unsigned>(id)].backend_error = 0; return;
+      }
+      // PCIe 1-5 NRZ line rate after encoding, per direction. Gen 6+ FLIT/FEC
+      // semantics are deliberately excluded. Protocol overhead is not deducted.
+      constexpr std::uint64_t rates[] = {0, 2500000000ULL, 5000000000ULL,
+          8000000000ULL, 16000000000ULL, 32000000000ULL};
+      if (gen.uint64_value >= sizeof(rates) / sizeof(rates[0])) {
+        Set(id, NVML_ERROR_NOT_SUPPORTED, time);
+        results_[static_cast<unsigned>(id)].backend_error = 0; return;
+      }
+      const auto rate = rates[gen.uint64_value];
+      const auto num = gen.uint64_value <= 2 ? 8ULL : 128ULL;
+      const auto den = gen.uint64_value <= 2 ? 10ULL : 130ULL;
+      Set(id, NVML_SUCCESS, time);
+      Uint(id, rate * num * width.uint64_value / (den * 8)); return;
+    }
     if (id == MetricId::kMemoryTotal || id == MetricId::kMemoryFree || id == MetricId::kMemoryUsedRatio) {
       nvmlMemory_t mem{};
       auto s = nvml_.memory ? nvml_.memory(device_, &mem) : NVML_ERROR_FUNCTION_NOT_FOUND;
@@ -213,6 +248,12 @@ class Batch {
       case MetricId::kCoreClock: case MetricId::kMemoryClock:
         if (nvml_.clock) s = nvml_.clock(device_, id == MetricId::kCoreClock ? NVML_CLOCK_SM : NVML_CLOCK_MEM, &value);
         break;
+      case MetricId::kPcieLinkGeneration:
+        if (nvml_.pcie_generation) s = nvml_.pcie_generation(device_, &value);
+        break;
+      case MetricId::kPcieLinkWidth:
+        if (nvml_.pcie_width) s = nvml_.pcie_width(device_, &value);
+        break;
       case MetricId::kPowerUsage: if (nvml_.power) s = nvml_.power(device_, &value); break;
       case MetricId::kPowerLimit: if (nvml_.power_limit) s = nvml_.power_limit(device_, &value); break;
       case MetricId::kChipTemperature: if (nvml_.temperature) s = nvml_.temperature(device_, NVML_TEMPERATURE_GPU, &value); break;
@@ -227,7 +268,7 @@ class Batch {
   const char* bus_;
   std::uint64_t bus_observation_time_ns_;
   static constexpr std::size_t kCacheSize =
-      static_cast<std::size_t>(MetricId::kPowerLimit) + 1;
+      static_cast<std::size_t>(MetricId::kPcieLinkPayloadCapacity) + 1;
   std::array<bool, kCacheSize> done_{};
   std::array<MetricResult, kCacheSize> results_{};
 };
@@ -236,25 +277,25 @@ class Batch {
 QueryStatus QueryNvidia(const Device& device, const MetricRequest* requests,
                         std::size_t count, MetricResult* results) {
   bool known = false;
-  for (std::size_t i = 0; i < count; ++i) known |= results[i].status != MetricStatus::kNotSupported;
+  for (std::size_t i = 0; i < count; ++i) known |= results[i].status == MetricStatus::kQueryFailed;
   if (!known) return QueryStatus::kSuccess;
   auto& nvml = Library();
   if (nvml.ready != MetricStatus::kSuccess) {
-    for (std::size_t i = 0; i < count; ++i) if (results[i].status != MetricStatus::kNotSupported) {
+    for (std::size_t i = 0; i < count; ++i) if (results[i].status == MetricStatus::kQueryFailed) {
       results[i].status = nvml.ready; results[i].backend_error = nvml.init_error;
     }
     return QueryStatus::kSuccess;
   }
   auto mapping = Map(nvml, device.index());
   if (mapping.status != MetricStatus::kSuccess) {
-    for (std::size_t i = 0; i < count; ++i) if (results[i].status != MetricStatus::kNotSupported) {
+    for (std::size_t i = 0; i < count; ++i) if (results[i].status == MetricStatus::kQueryFailed) {
       results[i].status = mapping.status; results[i].backend_error = mapping.error;
     }
     return QueryStatus::kSuccess;
   }
   Batch batch(nvml, mapping);
   for (std::size_t i = 0; i < count; ++i)
-    if (results[i].status != MetricStatus::kNotSupported) results[i] = batch.Get(requests[i].id);
+    if (results[i].status == MetricStatus::kQueryFailed) results[i] = batch.Get(requests[i].id);
   return QueryStatus::kSuccess;
 }
 }  // namespace infini::rt::telemetry::detail

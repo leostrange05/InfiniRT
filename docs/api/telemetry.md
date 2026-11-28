@@ -55,10 +55,12 @@ in a fixed 128-byte buffer. The supported NVML name and UUID fit this buffer.
 | PowerUsage, PowerLimit | double, W | NVML GPU power usage and power management limit |
 | ChipTemperature | uint64, degrees C | GPU temperature |
 | PcieTxThroughput, PcieRxThroughput | uint64, B/s | Reserved V1 IDs; currently return `kNotSupported`, see below |
+| PcieLinkGeneration, PcieLinkWidth | uint64 | Current negotiated PCIe generation and number of lanes, via NVML; not yet built or tested on A100 for this change |
+| PcieLinkPayloadCapacity | uint64, B/s | Calculated one-direction line capacity after physical encoding, before protocol overhead; Gen 1–5 only, not yet tested on A100 |
 
 On November 28, 2026, the NVIDIA adapter was built with CUDA 12.9/NVML headers
 and tested on two A100 80GB PCIe GPUs with driver 575.57.08, with MIG disabled.
-All metrics above except PCIe throughput returned success on both devices.
+The original 13 metrics (IDs 1–10 and 13–15) returned success on both devices.
 UUID and PCI address mapping matched `nvidia-smi` for both GPUs under
 `CUDA_VISIBLE_DEVICES=0,1`, `1,0`, and `1`, using `CUDA_DEVICE_ORDER=PCI_BUS_ID`.
 The example's short four-thread query check passed for both devices. A separate
@@ -93,6 +95,19 @@ and its [change log](https://docs.nvidia.com/deploy/nvml-api/620/change-log.html
 No HBM bandwidth, occupancy, Tensor Core or NVLink throughput is implemented.
 See [validation and performance tools](telemetry-validation.md) for the opt-in
 PCIe calibration experiment and low-overhead telemetry latency benchmark.
+The appended IDs for SM activity, occupancy, tensor activity, memory controller
+activity, memory throughput/bandwidth, PCIe utilization and NVLink throughput
+are reserved and return `kNotImplemented` on NVIDIA. Their definitions and
+the evidence required for implementation are in [resource metrics](telemetry-resource-metrics.md).
+
+For PCIe generations 1 and 2 the capacity calculation uses 8b/10b; generations
+3–5 use 128b/130b. For example Gen4 x16 is 31,507,692,307 B/s per direction.
+This is a theoretical encoding-adjusted ceiling, not usable application
+bandwidth, and does not subtract packet, flow-control or other protocol overhead.
+Generation and width are separate observations and may change between calls;
+their later software observation time is used for the derived result. Unknown
+generations, including Gen6, are not converted. Neither this capacity nor its
+difference with traffic is a promise of remaining bandwidth.
 
 ## Timing
 
@@ -128,7 +143,8 @@ successful mappings are cached. CUDA/NVML configuration and device topology are 
 stable for the process lifetime; restart after device reset or reconfiguration.
 
 CUDA's visible logical index is resolved to a PCI bus ID. The adapter looks up
-the NVML physical handle by PCI ID, checks MIG mode is disabled,
+the NVML physical handle by PCI ID, checks MIG mode is disabled or the GPU does
+not support MIG,
 and checks its UUID against the CUDA device UUID before caching the handle.
 Missing MIG-mode verification, enabled MIG mode, or UUID mismatch returns
 `kDeviceUnmappable`. This deliberately rejects all MIG-enabled GPUs; MIG support

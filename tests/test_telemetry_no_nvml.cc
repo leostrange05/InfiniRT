@@ -12,5 +12,8 @@ int main() {
       result.status == MetricStatus::kLibraryUnavailable, "missing NVML headers");
   t.Expect(Query(Device{Device::Type::kNvidia, 2}, &request, 1, &result) == QueryStatus::kInvalidDevice,
       "invalid device without NVML headers");
+  request.id = MetricId::kComputeUnitActiveRatio;
+  t.Expect(Query(Device{Device::Type::kNvidia}, &request, 1, &result) == QueryStatus::kSuccess &&
+      result.status == MetricStatus::kNotImplemented, "deferred metric without NVML");
   return t.ExitCode();
 }
