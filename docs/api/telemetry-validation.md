@@ -9,6 +9,36 @@ InfiniCore environment.
 
 ## Recorded validation
 
+### NVIDIA + CPU follow-up
+
+On November 28, 2026, the user supplied a follow-up NVIDIA + CPU build and
+test log for the requested `c5986df` revision on the same A100 container. The
+log does not include a Git revision command; the requested revision is therefore
+context, not independently established by the log. CMake configured with NVML,
+the telemetry example, tests and performance tests enabled; the build succeeded.
+The selected telemetry/install tests passed **25/25**, including the current
+device test, mock cases and install consumer. The separate `perf_telemetry`
+test also passed. This was a selected test set, not the entire InfiniRT suite.
+
+Both GPUs' example queries and short concurrent checks succeeded. Each reported
+PCIe Gen4 x16 and the expected encoding-adjusted capacity of 31,507,692,307 B/s
+per direction. The log does not contain a separate `nvidia-smi -q` link-state
+comparison. Both PCIe throughput metrics returned `not-implemented` as
+expected; no communication throughput or bandwidth ratio was measured. The
+same GPU A100 setup previously verified device mapping under filtering and
+reordering; the follow-up output only covers `CUDA_VISIBLE_DEVICES=0,1`.
+
+One read-only benchmark run with 30 samples reported: first GPU 0 query
+64,580.22 µs; first GPU 1 query in an initialized process 7,186.20 µs;
+single-metric P50/P95/P99 7.20/7.32/7.50 µs; nine-metric batch
+12.44/12.55/12.69 µs; sequential dual-GPU batches 25.91/26.02/42.22 µs.
+With 30 samples P99 is the largest sample. These results describe this shared
+server and benchmark's existing NVML metrics, not new PCIe throughput or a
+long-term latency guarantee. CPU-only and NVML-disabled builds were not rerun
+in this follow-up; the earlier results below apply to the earlier revision.
+
+### Earlier validation
+
 On November 28, 2026, revision `6e46a33` was tested in a Linux Docker
 environment with two NVIDIA A100 80GB PCIe GPUs, MIG disabled, NVIDIA driver
 575.57.08, CUDA Toolkit 12.9.86, GCC 11.4, CMake 3.27.6, Ninja 1.13.0 and
@@ -183,13 +213,11 @@ prefix under the build tree.
 
 ## Second-stage additions
 
-The historical A100 and Linux results in this document predate the added PCIe
-link-generation, width and capacity metrics and the non-MIG mapping change.
-Those additions have only been exercised with controlled Windows mock tests;
-repeat the Linux builds and A100 checks before describing them as validated.
-The DCGM probe and reserved performance metrics have not been compiled or
-tested against the target SDK. See [resource metrics](telemetry-resource-metrics.md)
-for the evidence, read-only environment check and optional experiments.
+The follow-up above covers PCIe link-generation, width and capacity on two
+A100 GPUs and exercises the non-MIG path in a mock. A device that reports MIG
+as unsupported has not been tested on hardware. The DCGM probe and reserved
+performance metrics have not been compiled or tested against the target SDK.
+See [resource metrics](telemetry-resource-metrics.md) for further details.
 
 ## Opt-in active PCIe consistency experiment
 

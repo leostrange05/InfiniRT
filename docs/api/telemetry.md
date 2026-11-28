@@ -55,8 +55,8 @@ in a fixed 128-byte buffer. The supported NVML name and UUID fit this buffer.
 | PowerUsage, PowerLimit | double, W | NVML GPU power usage and power management limit |
 | ChipTemperature | uint64, degrees C | GPU temperature |
 | PcieTxThroughput, PcieRxThroughput | uint64, B/s | Reserved V1 IDs; NVIDIA returns `kNotImplemented`, see below |
-| PcieLinkGeneration, PcieLinkWidth | uint64 | Current negotiated PCIe generation and number of lanes, via NVML; not yet built or tested on A100 for this change |
-| PcieLinkPayloadCapacity | uint64, B/s | Calculated one-direction line capacity after physical encoding, before protocol overhead; Gen 1–5 only, not yet tested on A100 |
+| PcieLinkGeneration, PcieLinkWidth | uint64 | Current negotiated PCIe generation and number of lanes, via NVML |
+| PcieLinkPayloadCapacity | uint64, B/s | Calculated one-direction line capacity after physical encoding, before protocol overhead; Gen 1–5 only |
 
 On November 28, 2026, the NVIDIA adapter was built with CUDA 12.9/NVML headers
 and tested on two A100 80GB PCIe GPUs with driver 575.57.08, with MIG disabled.
@@ -70,6 +70,9 @@ passed their selected tests, with the current-device test skipped in the latter.
 Other GPU models, driver versions, MIG devices, and long-running workloads remain
 unverified. See [recorded validation](telemetry-validation.md#recorded-validation)
 for environment details, test scope and observed latency.
+In a follow-up, both A100 example queries also reported PCIe Gen4 x16 and the
+corresponding theoretical capacity; the supplied output did not include an
+independent `nvidia-smi -q` link-state comparison.
 
 CPU telemetry is unsupported. Ascend, Cambricon, MetaX, Moore, and Iluvatar
 telemetry are not implemented; SDK availability does not mean the InfiniRT

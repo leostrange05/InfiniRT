@@ -3,10 +3,10 @@
 ## Implementation and evidence
 
 This change adds NVIDIA PCIe link generation, width, and theoretical
-encoding-adjusted capacity. These additions and the non-MIG mapping correction
-have controlled mock coverage, but have not yet been built or tested on Linux
-or on an A100. The earlier 13 V1 metrics have the separate A100 evidence in
-[validation](telemetry-validation.md). CUDA logical ordinals are still mapped
+encoding-adjusted capacity. The user supplied a follow-up Linux build and
+example output showing these metrics on two A100 GPUs; see
+[validation](telemetry-validation.md). The non-MIG mapping correction has mock
+coverage, but no hardware test on a GPU that reports MIG unsupported. CUDA logical ordinals are still mapped
 through PCI ID and UUID, never assumed to be NVML or DCGM ordinals.
 
 The following new enum IDs reserve semantics only. NVIDIA returns
