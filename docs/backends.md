@@ -62,7 +62,8 @@ consumer that includes `<infini/rt.h>`.
 ## Hardware telemetry
 
 The independent [telemetry API](api/telemetry.md) is available for every build.
-The NVIDIA adapter is implemented but awaits Linux build and hardware validation;
-PCIe throughput is pending unit verification. CPU telemetry is unsupported, and
-other vendor telemetry adapters are not implemented. Runtime support in the
-table above does not imply telemetry support.
+The NVIDIA adapter was built and tested on two A100 80GB PCIe GPUs with CUDA
+12.9 and driver 575.57.08. PCIe throughput is pending unit verification; MIG
+and other NVIDIA devices and driver versions remain unverified. CPU telemetry
+is unsupported, and other vendor telemetry adapters are not implemented.
+Runtime support in the table above does not imply telemetry support.

@@ -53,13 +53,20 @@ in a fixed 128-byte buffer. The supported NVML name and UUID fit this buffer.
 | MemoryActiveRatio | double, ratio | Fraction of the NVML sample period with global memory read/write activity; not memory bandwidth utilization |
 | CoreClock, MemoryClock | uint64, MHz | SM and memory clock frequency |
 | PowerUsage, PowerLimit | double, W | NVML GPU power usage and current power management limit |
-| ChipTemperature | uint64, ¡ãC | GPU temperature |
+| ChipTemperature | uint64, degrees C | GPU temperature |
 | PcieTxThroughput, PcieRxThroughput | uint64, B/s | Reserved V1 IDs; currently return `kNotSupported`, see below |
 
-The NVIDIA code for all rows other than PCIe throughput is implemented but has
-**not** yet been built with the real CUDA/NVML headers or tested on hardware in
-this change. `PowerLimit` and PCI bus ID also need real-device validation. The
-previous independent NVML probe is not a validation of this implementation.
+On November 28, 2026, the NVIDIA adapter was built with CUDA 12.9/NVML headers
+and tested on two A100 80GB PCIe GPUs with driver 575.57.08, with MIG disabled.
+All metrics above except PCIe throughput returned success on both devices.
+UUID and PCI address mapping matched `nvidia-smi` for both GPUs under
+`CUDA_VISIBLE_DEVICES=0,1`, `1,0`, and `1`, using `CUDA_DEVICE_ORDER=PCI_BUS_ID`.
+The example's short four-thread query check passed for both devices. It checks
+query status, device-name status and preservation of each thread's current
+device; it is not a long-duration stability or performance test. The main
+thread reported current device index 0 before and after each query. Other GPU models,
+driver versions, MIG devices, and long-running workloads remain unverified.
+
 CPU telemetry is unsupported. Ascend, Cambricon, MetaX, Moore, and Iluvatar
 telemetry are not implemented; SDK availability does not mean the InfiniRT
 adapter exists. Hygon, T-Head and Mars are also unimplemented. An enabled
@@ -110,7 +117,8 @@ and checks its UUID against the CUDA device UUID before caching the handle.
 Missing MIG-mode verification, enabled MIG mode, or UUID mismatch returns
 `kDeviceUnmappable`. This deliberately rejects all MIG-enabled GPUs; MIG support
 is not implemented. No NVML ordinal fallback is used. CUDA_VISIBLE_DEVICES
-filtering and reordering must be validated on the target machine.
+filtering and reordering were verified on the A100 setup described above and
+should also be validated on other target environments.
 
 On Linux, an existing `LD_LIBRARY_PATH` may select an older `libinfinirt.so`
 before the new build's RUNPATH. When running the example directly, prepend the
