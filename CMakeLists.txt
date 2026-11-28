@@ -46,6 +46,7 @@ option(INFINI_RT_BUILD_PERFORMANCE_TESTING "Build InfiniRT performance tests" OF
 option(INFINI_RT_BUILD_DOCS "Build InfiniRT documentation" OFF)
 option(INFINI_RT_ENABLE_NVML "Build NVIDIA telemetry when NVML headers are available" ON)
 option(INFINI_RT_BUILD_TELEMETRY_EXAMPLE "Build the telemetry query example" OFF)
+option(INFINI_RT_BUILD_TELEMETRY_EXPERIMENTS "Build opt-in telemetry experiments" OFF)
 
 if(AUTO_DETECT_DEVICES)
     message(STATUS "Auto-detecting available devices...")
@@ -408,6 +409,23 @@ if(INFINI_RT_BUILD_TELEMETRY_EXAMPLE)
     find_package(Threads REQUIRED)
     add_executable(infinirt_telemetry_example examples/telemetry/main.cc)
     target_link_libraries(infinirt_telemetry_example PRIVATE infinirt Threads::Threads)
+endif()
+
+if(INFINI_RT_BUILD_TELEMETRY_EXPERIMENTS)
+    if(NOT WITH_NVIDIA OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        message(FATAL_ERROR "Telemetry PCIe experiment requires the Linux NVIDIA backend")
+    endif()
+    find_path(INFINI_RT_EXPERIMENT_NVML_INCLUDE_DIR nvml.h
+              HINTS ${CUDAToolkit_INCLUDE_DIRS})
+    if(NOT INFINI_RT_EXPERIMENT_NVML_INCLUDE_DIR)
+        message(FATAL_ERROR "Telemetry PCIe experiment requires nvml.h")
+    endif()
+    find_package(Threads REQUIRED)
+    add_executable(telemetry_pcie_experiment examples/telemetry/pcie_experiment.cc)
+    target_include_directories(telemetry_pcie_experiment PRIVATE
+                               ${INFINI_RT_EXPERIMENT_NVML_INCLUDE_DIR})
+    target_link_libraries(telemetry_pcie_experiment PRIVATE
+                          CUDA::cudart Threads::Threads ${CMAKE_DL_LIBS})
 endif()
 
 set(INFINI_RT_PACKAGE_NEEDS_CUDATOOLKIT OFF)

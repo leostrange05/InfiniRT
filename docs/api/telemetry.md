@@ -52,7 +52,7 @@ in a fixed 128-byte buffer. The supported NVML name and UUID fit this buffer.
 | ComputeActiveRatio | double, ratio | Fraction of the NVML sample period with at least one kernel executing; not SM occupancy or remaining FLOPS |
 | MemoryActiveRatio | double, ratio | Fraction of the NVML sample period with global memory read/write activity; not memory bandwidth utilization |
 | CoreClock, MemoryClock | uint64, MHz | SM and memory clock frequency |
-| PowerUsage, PowerLimit | double, W | NVML GPU power usage and current power management limit |
+| PowerUsage, PowerLimit | double, W | NVML GPU power usage and power management limit |
 | ChipTemperature | uint64, degrees C | GPU temperature |
 | PcieTxThroughput, PcieRxThroughput | uint64, B/s | Reserved V1 IDs; currently return `kNotSupported`, see below |
 
@@ -73,20 +73,32 @@ adapter exists. Hygon, T-Head and Mars are also unimplemented. An enabled
 unimplemented backend returns `kNotImplemented`; a disabled backend returns
 `kBackendNotEnabled`.
 
+`PowerLimit` uses `nvmlDeviceGetPowerManagementLimit`. It is not the effective
+limit after all limiters, which NVML exposes separately through
+`nvmlDeviceGetEnforcedPowerLimit`; the two can differ.
+
 NVIDIA documents PCIe throughput as KB/s but does not specify the KB multiplier
-at the API, and records a historical 1000x throughput issue and reverted fix.
+at the API. The v565-to-v570 change log records a reverted fix for an earlier
+1000x reporting issue; it does not establish the behavior of every v575 device.
+An independent probe on the target A100 obtained raw values, so the current
+`kNotSupported` status represents an unimplemented conversion, not proof that
+the hardware lacks PCIe telemetry.
 We do not infer an exact B/s conversion. PCIe IDs remain unsupported until the
 units and the behavior of the target driver have been verified. PCIe rates,
 once implemented, represent measured traffic, not peak or remaining bandwidth.
 See [NVML device queries](https://docs.nvidia.com/deploy/nvml-api/latest/api/group__nvmlDeviceQueries.html)
 and its [change log](https://docs.nvidia.com/deploy/nvml-api/620/change-log.html).
 No HBM bandwidth, occupancy, Tensor Core or NVLink throughput is implemented.
+See [validation and performance tools](telemetry-validation.md) for the opt-in
+PCIe calibration experiment and low-overhead telemetry latency benchmark.
 
 ## Timing
 
 `observation_time_ns` is UTC Unix nanoseconds recorded by software after a
 vendor call, or zero if no observation was made. It is not a hardware sample
-time. `hardware_sample_time_ns` and `sampling_window_ns` are zero (unknown)
+time. For a cached `PciBusId`, it is the time of the original CUDA PCI lookup,
+not the time of the latest query. `hardware_sample_time_ns` and
+`sampling_window_ns` are zero (unknown)
 in this version. NVML utilization values summarize a hardware-dependent window;
 the API used does not supply the exact window. NVML power can be instantaneous
 or averaged depending on the GPU. Batch results are not an atomic snapshot.
@@ -107,8 +119,10 @@ is performed once. The initialized NVML library and successful device handles
 are retained until process exit, deliberately without `nvmlShutdown`/`dlclose`
 to avoid racing active callers during static destruction. The OS reclaims them.
 An initialization failure is retained for the process lifetime; retry requires
-restarting the process. Only initial handle cache access takes a mutex; metric
-calls do not hold it. CUDA/NVML configuration and device topology are assumed
+restarting the process. The per-device handle and PCI bus ID are cached after
+successful UUID/MIG validation. Cache lookups take a short mutex; metric calls
+do not hold it. Concurrent first queries may perform duplicate lookups, but only
+successful mappings are cached. CUDA/NVML configuration and device topology are assumed
 stable for the process lifetime; restart after device reset or reconfiguration.
 
 CUDA's visible logical index is resolved to a PCI bus ID. The adapter looks up

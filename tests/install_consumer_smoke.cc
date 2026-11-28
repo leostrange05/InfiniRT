@@ -16,6 +16,13 @@ int main() {
   if (Query(infini::rt::Device{infini::rt::Device::Type::kCpu},
             &telemetry_request, 1, &telemetry_result) != QueryStatus::kSuccess)
     return 1;
+  if (telemetry_result.id != MetricId::kDeviceName ||
+#ifdef WITH_CPU
+      telemetry_result.status != MetricStatus::kNotSupported)
+#else
+      telemetry_result.status != MetricStatus::kBackendNotEnabled)
+#endif
+    return 1;
   std::vector<float> data{1.0f, 2.0f, 3.0f, 4.0f};
   const infini::rt::Device device{infini::rt::Device::Type::kCpu};
   const std::vector<std::size_t> shape{2, 2};

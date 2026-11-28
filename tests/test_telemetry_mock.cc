@@ -5,6 +5,7 @@
 #include <cstring>
 #include <string>
 #include <atomic>
+#include <limits>
 #include <thread>
 #include <vector>
 
@@ -14,18 +15,23 @@ namespace {
 bool missing_library = false;
 bool fail_init = false;
 bool mismatch_uuid = false;
+bool power_limit_available = false;
 std::atomic<int> memory_calls{0}, utilization_calls{0}, name_calls{0}, init_calls{0};
+std::atomic<int> properties_calls{0}, bus_calls{0}, handle_calls{0};
 bool mig_enabled = false;
 }
 cudaError_t cudaGetDeviceCount(int* n) { *n = 2; return 0; }
 cudaError_t cudaGetDeviceProperties(cudaDeviceProp* p, int i) {
+  ++properties_calls;
   *p = {}; p->uuid.bytes[15] = static_cast<char>(i); return 0;
 }
 cudaError_t cudaDeviceGetPCIBusId(char* bus, int size, int i) {
+  ++bus_calls;
   std::snprintf(bus, size, "0000:0%d:00.0", i); return 0;
 }
 nvmlReturn_t nvmlInit_v2() { ++init_calls; return fail_init ? NVML_ERROR_NO_PERMISSION : NVML_SUCCESS; }
 nvmlReturn_t nvmlDeviceGetHandleByPciBusId_v2(const char* b, nvmlDevice_t* p) {
+  ++handle_calls;
   *p = reinterpret_cast<void*>(static_cast<std::size_t>(b[6] - '0' + 1)); return NVML_SUCCESS;
 }
 nvmlReturn_t nvmlDeviceGetUUID(nvmlDevice_t p, char* out, unsigned int n) {
@@ -45,6 +51,8 @@ nvmlReturn_t nvmlDeviceGetPowerManagementLimit(nvmlDevice_t, unsigned int* v) { 
 void* dlopen(const char*, int) { return missing_library ? nullptr : reinterpret_cast<void*>(1); }
 void* dlsym(void*, const char* name) {
   // Deliberately omit the power-limit symbol to test optional-symbol handling.
+  if (power_limit_available && std::strcmp(name, "nvmlDeviceGetPowerManagementLimit") == 0)
+    return reinterpret_cast<void*>(&nvmlDeviceGetPowerManagementLimit);
 #define SYMBOL(n) if (std::strcmp(name, #n) == 0) return reinterpret_cast<void*>(&n)
   SYMBOL(nvmlInit_v2); SYMBOL(nvmlDeviceGetHandleByPciBusId_v2); SYMBOL(nvmlDeviceGetUUID);
   SYMBOL(nvmlDeviceGetMigMode);
@@ -59,7 +67,30 @@ int main(int argc, char** argv) {
   missing_library = argc > 1 && std::string(argv[1]) == "missing";
   fail_init = argc > 1 && std::string(argv[1]) == "init-failure";
   mismatch_uuid = argc > 1 && std::string(argv[1]) == "mismatch";
+  power_limit_available = argc > 1 && std::string(argv[1]) == "power-limit";
   const Device gpu{Device::Type::kNvidia, 0};
+  if (argc > 1 && std::string(argv[1]) == "concurrent-first") {
+    std::atomic<bool> ok{true};
+    std::atomic<std::uint64_t> observed_time{0};
+    std::vector<std::thread> threads;
+    for (int i = 0; i < 8; ++i) threads.emplace_back([&] {
+      MetricRequest request{MetricId::kPciBusId};
+      MetricResult result{};
+      if (Query(gpu, &request, 1, &result) != QueryStatus::kSuccess ||
+          result.status != MetricStatus::kSuccess ||
+          std::strcmp(result.string_value, "0000:00:00.0") != 0 ||
+          result.observation_time_ns == 0) {
+        ok = false;
+        return;
+      }
+      std::uint64_t expected = 0;
+      observed_time.compare_exchange_strong(expected, result.observation_time_ns);
+      if (observed_time.load() != result.observation_time_ns) ok = false;
+    });
+    for (auto& thread : threads) thread.join();
+    t.Expect(ok && init_calls == 1, "concurrent first mapping");
+    return t.ExitCode();
+  }
   MetricRequest req[] = {{MetricId::kMemoryTotal}, {MetricId::kMemoryFree}, {MetricId::kMemoryUsedRatio},
       {MetricId::kComputeActiveRatio}, {MetricId::kMemoryActiveRatio}, {MetricId::kMemoryFree},
       {MetricId::kCoreClock}, {MetricId::kChipTemperature}, {MetricId::kPowerLimit},
@@ -88,10 +119,34 @@ int main(int argc, char** argv) {
   t.Expect(out[0].observation_time_ns == out[1].observation_time_ns && out[0].observation_time_ns != 0, "shared timestamp");
   t.Expect(out[0].hardware_sample_time_ns == 0 && out[0].sampling_window_ns == 0, "unknown sample time");
   t.Expect(out[6].status == MetricStatus::kPermissionDenied && out[7].status == MetricStatus::kQueryFailed, "partial failure");
-  t.Expect(out[8].status == MetricStatus::kNotSupported, "missing optional symbol");
+  if (power_limit_available)
+    t.Expect(out[8].status == MetricStatus::kSuccess && out[8].double_value == 250.0,
+             "power management limit in watts");
+  else
+    t.Expect(out[8].status == MetricStatus::kNotSupported, "missing optional symbol");
   t.Expect(out[9].double_value == 123.456, "power conversion");
   t.Expect(out[10].status == MetricStatus::kNotSupported && out[10].type == ValueType::kNone,
            "pcie units not yet verified");
+  MetricRequest bus_request{MetricId::kPciBusId};
+  MetricResult bus_result{};
+  t.Expect(Query(gpu, &bus_request, 1, &bus_result) == QueryStatus::kSuccess &&
+           bus_result.status == MetricStatus::kSuccess &&
+           std::strcmp(bus_result.string_value, "0000:00:00.0") == 0,
+           "cached PCI bus ID");
+  auto bus_time = bus_result.observation_time_ns;
+  t.Expect(Query(gpu, &bus_request, 1, &bus_result) == QueryStatus::kSuccess &&
+           bus_result.observation_time_ns == bus_time && bus_time != 0,
+           "cached PCI observation time");
+  t.Expect(properties_calls == 1 && bus_calls == 1 && handle_calls == 1,
+           "cached mapping avoids repeated CUDA and NVML lookups");
+  MetricRequest unknown[] = {{static_cast<MetricId>(0)}, {static_cast<MetricId>(16)},
+                             {static_cast<MetricId>(std::numeric_limits<std::uint32_t>::max())}};
+  MetricResult unknown_results[3]{};
+  t.Expect(Query(gpu, unknown, 3, unknown_results) == QueryStatus::kSuccess &&
+           unknown_results[0].status == MetricStatus::kNotSupported &&
+           unknown_results[1].status == MetricStatus::kNotSupported &&
+           unknown_results[2].status == MetricStatus::kNotSupported,
+           "metric ID boundaries");
   t.Expect(Query(Device{Device::Type::kNvidia, 5}, req, 1, out) == QueryStatus::kInvalidDevice, "invalid gpu");
   mig_enabled = true;
   t.Expect(Query(Device{Device::Type::kNvidia, 1}, req, 1, out) == QueryStatus::kSuccess && out[0].status == MetricStatus::kDeviceUnmappable, "MIG refused");

@@ -85,6 +85,8 @@ add_test(NAME test_telemetry_mock COMMAND test_telemetry_mock)
 add_test(NAME test_telemetry_missing_library COMMAND test_telemetry_mock missing)
 add_test(NAME test_telemetry_init_failure COMMAND test_telemetry_mock init-failure)
 add_test(NAME test_telemetry_uuid_mismatch COMMAND test_telemetry_mock mismatch)
+add_test(NAME test_telemetry_power_limit COMMAND test_telemetry_mock power-limit)
+add_test(NAME test_telemetry_concurrent_first COMMAND test_telemetry_mock concurrent-first)
 add_executable(test_telemetry_no_nvml test_telemetry_no_nvml.cc
     ${PROJECT_SOURCE_DIR}/src/telemetry.cc)
 target_include_directories(test_telemetry_no_nvml PRIVATE ${PROJECT_SOURCE_DIR}/tests/telemetry_mock ${PROJECT_SOURCE_DIR}/tests
@@ -92,6 +94,12 @@ target_include_directories(test_telemetry_no_nvml PRIVATE ${PROJECT_SOURCE_DIR}/
 target_compile_definitions(test_telemetry_no_nvml PRIVATE WITH_NVIDIA=1)
 target_compile_features(test_telemetry_no_nvml PRIVATE cxx_std_17)
 add_test(NAME test_telemetry_no_nvml COMMAND test_telemetry_no_nvml)
+add_executable(test_telemetry_pcie_gate test_telemetry_pcie_gate.cc)
+target_include_directories(test_telemetry_pcie_gate PRIVATE
+    ${PROJECT_SOURCE_DIR}/tests/telemetry_mock ${PROJECT_SOURCE_DIR}/tests)
+target_compile_features(test_telemetry_pcie_gate PRIVATE cxx_std_17)
+target_link_libraries(test_telemetry_pcie_gate PRIVATE Threads::Threads)
+add_test(NAME test_telemetry_pcie_gate COMMAND test_telemetry_pcie_gate)
 add_infini_rt_test(test_core test_core.cc)
 add_infini_rt_test(test_device_guard test_device_guard.cc)
 add_infini_rt_test(test_small_vector test_small_vector.cc)
@@ -112,6 +120,17 @@ if(WITH_CPU)
 endif()
 
 if(WITH_NVIDIA)
+    add_infini_rt_test(test_telemetry_current_device
+                       test_telemetry_current_device.cc)
+    set_tests_properties(test_telemetry_current_device PROPERTIES
+                         SKIP_REGULAR_EXPRESSION "SKIP:")
+    if(NOT INFINI_RT_ENABLE_NVML OR NOT INFINI_RT_NVML_INCLUDE_DIR OR
+       NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_infini_rt_test(test_telemetry_no_nvml_integration
+                           test_telemetry_no_nvml_integration.cc)
+        set_tests_properties(test_telemetry_no_nvml_integration PROPERTIES
+                             SKIP_REGULAR_EXPRESSION "SKIP:")
+    endif()
     add_infini_rt_test(test_reusable_memory_pool_capture
                       test_reusable_memory_pool_capture.cc)
     set(INFINI_RT_TEST_HAS_RUNTIME_BACKEND ON)

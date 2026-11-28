@@ -32,6 +32,14 @@ template <typename T> T Symbol(void* library, const char* name) {
   return reinterpret_cast<T>(dlsym(library, name));
 }
 
+struct Mapping {
+  MetricStatus status;
+  nvmlDevice_t handle;
+  int error;
+  char bus[32];
+  std::uint64_t bus_observation_time_ns;
+};
+
 struct Nvml {
   void* library = nullptr;
   decltype(&nvmlInit_v2) init = nullptr;
@@ -48,7 +56,7 @@ struct Nvml {
   MetricStatus ready = MetricStatus::kLibraryUnavailable;
   std::int32_t init_error = 0;
   std::mutex mutex;
-  std::map<int, nvmlDevice_t> handles;
+  std::map<int, Mapping> handles;
 
   Nvml() {
     library = dlopen("libnvidia-ml.so.1", RTLD_NOW | RTLD_LOCAL);
@@ -77,58 +85,64 @@ struct Nvml {
 // The OS releases the NVML reference and loader handle on process termination.
 Nvml& Library() { static Nvml* instance = new Nvml; return *instance; }
 
-struct Mapping { MetricStatus status; nvmlDevice_t handle; int error; char bus[32]; };
 Mapping Map(Nvml& nvml, int index) {
-  Mapping result{MetricStatus::kQueryFailed, nullptr, 0, {}};
+  {
+    std::lock_guard<std::mutex> lock(nvml.mutex);
+    auto it = nvml.handles.find(index);
+    if (it != nvml.handles.end()) return it->second;
+  }
+  Mapping result{MetricStatus::kQueryFailed, nullptr, 0, {}, 0};
   cudaDeviceProp properties{};
   auto error = cudaGetDeviceProperties(&properties, index);
   if (error != cudaSuccess) { result.error = static_cast<int>(error); return result; }
   error = cudaDeviceGetPCIBusId(result.bus, sizeof(result.bus), index);
   if (error != cudaSuccess) { result.error = static_cast<int>(error); return result; }
-  {
-    std::lock_guard<std::mutex> lock(nvml.mutex);
-    auto it = nvml.handles.find(index);
-    if (it != nvml.handles.end()) return {MetricStatus::kSuccess, it->second, 0, {}};
-  }
+  result.bus_observation_time_ns = Now();
   nvmlDevice_t handle = nullptr;
   auto status = nvml.handle(result.bus, &handle);
-  if (status != NVML_SUCCESS) return {Status(status), nullptr, static_cast<int>(status), {}};
+  if (status != NVML_SUCCESS) return {Status(status), nullptr, static_cast<int>(status), {}, 0};
   // Conservatively refuse MIG-enabled devices, including when CUDA reports a
   // parent UUID. If MIG mode cannot be established, do not guess the scope.
-  if (!nvml.mig_mode) return {MetricStatus::kDeviceUnmappable, nullptr, 0, {}};
+  if (!nvml.mig_mode) return {MetricStatus::kDeviceUnmappable, nullptr, 0, {}, 0};
   unsigned int current = 0, pending = 0;
   status = nvml.mig_mode(handle, &current, &pending);
   if (status == NVML_ERROR_NOT_SUPPORTED)
-    return {MetricStatus::kDeviceUnmappable, nullptr, static_cast<int>(status), {}};
+    return {MetricStatus::kDeviceUnmappable, nullptr, static_cast<int>(status), {}, 0};
   if (status != NVML_SUCCESS)
-    return {Status(status), nullptr, static_cast<int>(status), {}};
+    return {Status(status), nullptr, static_cast<int>(status), {}, 0};
   if (status == NVML_SUCCESS && current != 0)
-    return {MetricStatus::kDeviceUnmappable, nullptr, 0, {}};
+    return {MetricStatus::kDeviceUnmappable, nullptr, 0, {}, 0};
   char uuid[128]{};
   status = nvml.uuid(handle, uuid, sizeof(uuid));
-  if (status != NVML_SUCCESS) return {Status(status), nullptr, static_cast<int>(status), {}};
+  if (status != NVML_SUCCESS) return {Status(status), nullptr, static_cast<int>(status), {}, 0};
   const auto* b = reinterpret_cast<const unsigned char*>(properties.uuid.bytes);
   char expected[64];
   std::snprintf(expected, sizeof(expected),
       "GPU-%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
       b[0],b[1],b[2],b[3],b[4],b[5],b[6],b[7],b[8],b[9],b[10],b[11],b[12],b[13],b[14],b[15]);
   if (std::strcmp(uuid, expected) != 0)
-    return {MetricStatus::kDeviceUnmappable, nullptr, 0, {}};
-  {
-    std::lock_guard<std::mutex> lock(nvml.mutex);
-    nvml.handles.emplace(index, handle);
-  }
+    return {MetricStatus::kDeviceUnmappable, nullptr, 0, {}, 0};
   result.status = MetricStatus::kSuccess;
   result.handle = handle;
-  return result;
+  {
+    std::lock_guard<std::mutex> lock(nvml.mutex);
+    return nvml.handles.emplace(index, result).first->second;
+  }
 }
 
 class Batch {
  public:
-  Batch(Nvml& nvml, nvmlDevice_t device, const char* bus)
-      : nvml_(nvml), device_(device), bus_(bus) {}
+  Batch(Nvml& nvml, const Mapping& mapping)
+      : nvml_(nvml), device_(mapping.handle), bus_(mapping.bus),
+        bus_observation_time_ns_(mapping.bus_observation_time_ns) {}
   MetricResult Get(MetricId id) {
     const auto n = static_cast<unsigned>(id);
+    if (n == 0 || n >= done_.size()) {
+      MetricResult result{};
+      result.id = id;
+      result.status = MetricStatus::kNotSupported;
+      return result;
+    }
     if (!done_[n]) Load(id);
     return results_[n];
   }
@@ -158,7 +172,7 @@ class Batch {
   }
   void Load(MetricId id) {
     if (id == MetricId::kPciBusId) {
-      Set(id, NVML_SUCCESS, Now()); String(id, bus_); return;
+      Set(id, NVML_SUCCESS, bus_observation_time_ns_); String(id, bus_); return;
     }
     // NVML documents KB/s without defining the byte multiplier, and its
     // changelog records a throughput scale regression. Do not return a
@@ -211,8 +225,11 @@ class Batch {
   Nvml& nvml_;
   nvmlDevice_t device_;
   const char* bus_;
-  std::array<bool, 16> done_{};
-  std::array<MetricResult, 16> results_{};
+  std::uint64_t bus_observation_time_ns_;
+  static constexpr std::size_t kCacheSize =
+      static_cast<std::size_t>(MetricId::kPowerLimit) + 1;
+  std::array<bool, kCacheSize> done_{};
+  std::array<MetricResult, kCacheSize> results_{};
 };
 }  // namespace
 
@@ -235,11 +252,7 @@ QueryStatus QueryNvidia(const Device& device, const MetricRequest* requests,
     }
     return QueryStatus::kSuccess;
   }
-  // The cache stores handles, not readings. Query PCI bus ID on every call.
-  char bus[32]{};
-  auto cuda_status = cudaDeviceGetPCIBusId(bus, sizeof(bus), device.index());
-  if (cuda_status != cudaSuccess) return QueryStatus::kError;
-  Batch batch(nvml, mapping.handle, bus);
+  Batch batch(nvml, mapping);
   for (std::size_t i = 0; i < count; ++i)
     if (results[i].status != MetricStatus::kNotSupported) results[i] = batch.Get(requests[i].id);
   return QueryStatus::kSuccess;
