@@ -20,11 +20,15 @@ bool mig_unsupported = false;
 bool mig_permission = false;
 bool link_symbols_missing = false;
 bool link_permission = false;
+bool pcie_missing = false;
+bool pcie_permission = false;
+bool pcie_zero = false;
 unsigned int link_generation = 4;
 unsigned int link_width = 16;
 std::atomic<int> memory_calls{0}, utilization_calls{0}, name_calls{0}, init_calls{0};
 std::atomic<int> properties_calls{0}, bus_calls{0}, handle_calls{0};
 std::atomic<int> link_gen_calls{0}, link_width_calls{0};
+std::atomic<int> pcie_tx_calls{0}, pcie_rx_calls{0};
 bool mig_enabled = false;
 }
 cudaError_t cudaGetDeviceCount(int* n) { *n = 2; return 0; }
@@ -60,7 +64,11 @@ nvmlReturn_t nvmlDeviceGetCurrPcieLinkGeneration(nvmlDevice_t, unsigned int* val
 nvmlReturn_t nvmlDeviceGetCurrPcieLinkWidth(nvmlDevice_t, unsigned int* value) {
   ++link_width_calls; *value = link_width; return NVML_SUCCESS;
 }
-nvmlReturn_t nvmlDeviceGetPcieThroughput(nvmlDevice_t, nvmlPcieUtilCounter_t, unsigned int* v) { *v = 42; return NVML_SUCCESS; }
+nvmlReturn_t nvmlDeviceGetPcieThroughput(nvmlDevice_t, nvmlPcieUtilCounter_t direction, unsigned int* v) {
+  if (direction == NVML_PCIE_UTIL_TX_BYTES) ++pcie_tx_calls; else ++pcie_rx_calls;
+  *v = pcie_zero ? 0 : (direction == NVML_PCIE_UTIL_TX_BYTES ? 42 : 84);
+  return pcie_permission && direction == NVML_PCIE_UTIL_TX_BYTES ? NVML_ERROR_NO_PERMISSION : NVML_SUCCESS;
+}
 nvmlReturn_t nvmlDeviceGetPowerUsage(nvmlDevice_t, unsigned int* v) { *v = 123456; return NVML_SUCCESS; }
 nvmlReturn_t nvmlDeviceGetTemperature(nvmlDevice_t, nvmlTemperatureSensors_t, unsigned int*) { return NVML_ERROR_UNKNOWN; }
 nvmlReturn_t nvmlDeviceGetPowerManagementLimit(nvmlDevice_t, unsigned int* v) { *v = 250000; return NVML_SUCCESS; }
@@ -73,11 +81,13 @@ void* dlsym(void*, const char* name) {
     return reinterpret_cast<void*>(&nvmlDeviceGetCurrPcieLinkGeneration);
   if (!link_symbols_missing && std::strcmp(name, "nvmlDeviceGetCurrPcieLinkWidth") == 0)
     return reinterpret_cast<void*>(&nvmlDeviceGetCurrPcieLinkWidth);
+  if (!pcie_missing && std::strcmp(name, "nvmlDeviceGetPcieThroughput") == 0)
+    return reinterpret_cast<void*>(&nvmlDeviceGetPcieThroughput);
 #define SYMBOL(n) if (std::strcmp(name, #n) == 0) return reinterpret_cast<void*>(&n)
   SYMBOL(nvmlInit_v2); SYMBOL(nvmlDeviceGetHandleByPciBusId_v2); SYMBOL(nvmlDeviceGetUUID);
   SYMBOL(nvmlDeviceGetMigMode);
   SYMBOL(nvmlDeviceGetName); SYMBOL(nvmlDeviceGetMemoryInfo); SYMBOL(nvmlDeviceGetUtilizationRates);
-  SYMBOL(nvmlDeviceGetClockInfo); SYMBOL(nvmlDeviceGetPcieThroughput); SYMBOL(nvmlDeviceGetPowerUsage);
+  SYMBOL(nvmlDeviceGetClockInfo); SYMBOL(nvmlDeviceGetPowerUsage);
   SYMBOL(nvmlDeviceGetTemperature);
 #undef SYMBOL
   return nullptr;
@@ -94,6 +104,9 @@ int main(int argc, char** argv) {
   mismatch_uuid |= mode == "non-mig-mismatch";
   link_symbols_missing = mode == "link-missing";
   link_permission = mode == "link-permission";
+  pcie_missing = mode == "pcie-missing";
+  pcie_permission = mode == "pcie-permission";
+  pcie_zero = mode == "pcie-zero";
   if (mode == "link-gen1") link_generation = 1;
   if (mode == "link-gen2") link_generation = 2;
   if (mode == "link-gen3") link_generation = 3;
@@ -123,12 +136,6 @@ int main(int argc, char** argv) {
     t.Expect(ok && init_calls == 1, "concurrent first mapping");
     return t.ExitCode();
   }
-  MetricRequest pcie_only[] = {{MetricId::kPcieTxThroughput}, {MetricId::kPcieRxThroughput}};
-  MetricResult pcie_results[2]{};
-  t.Expect(Query(gpu, pcie_only, 2, pcie_results) == QueryStatus::kSuccess &&
-           pcie_results[0].status == MetricStatus::kNotImplemented &&
-           pcie_results[1].status == MetricStatus::kNotImplemented && init_calls == 0,
-           "unimplemented PCIe metrics do not initialize NVML");
   MetricRequest req[] = {{MetricId::kMemoryTotal}, {MetricId::kMemoryFree}, {MetricId::kMemoryUsedRatio},
       {MetricId::kComputeActiveRatio}, {MetricId::kMemoryActiveRatio}, {MetricId::kMemoryFree},
       {MetricId::kCoreClock}, {MetricId::kChipTemperature}, {MetricId::kPowerLimit},
@@ -137,8 +144,6 @@ int main(int argc, char** argv) {
   auto q = Query(gpu, req, 12, out);
   t.Expect(q == QueryStatus::kSuccess, "query status");
   t.Expect(out[11].status == MetricStatus::kNotSupported, "unknown metric");
-  t.Expect(out[10].status == MetricStatus::kNotImplemented && out[10].type == ValueType::kNone,
-           "PCIe throughput is not yet implemented");
   if (missing_library) {
     t.Expect(out[0].status == MetricStatus::kLibraryUnavailable, "missing library");
     return t.ExitCode();
@@ -174,6 +179,10 @@ int main(int argc, char** argv) {
   else
     t.Expect(out[8].status == MetricStatus::kNotSupported, "missing optional symbol");
   t.Expect(out[9].double_value == 123.456, "power conversion");
+  if (pcie_missing) t.Expect(out[10].status == MetricStatus::kNotSupported, "missing PCIe symbol");
+  else if (pcie_permission) t.Expect(out[10].status == MetricStatus::kPermissionDenied, "PCIe permission");
+  else t.Expect(out[10].status == MetricStatus::kSuccess && out[10].uint64_value == (pcie_zero ? 0 : 42000) &&
+                out[10].sampling_window_ns == 20000000, "PCIe unit, zero and window");
   MetricRequest bus_request{MetricId::kPciBusId};
   MetricResult bus_result{};
   t.Expect(Query(gpu, &bus_request, 1, &bus_result) == QueryStatus::kSuccess &&
@@ -195,13 +204,38 @@ int main(int argc, char** argv) {
            unknown_results[2].status == MetricStatus::kNotSupported,
            "metric ID boundaries");
   MetricRequest planned[] = {{MetricId::kComputeUnitActiveRatio},
-      {MetricId::kMemoryControllerActiveRatio}, {MetricId::kPcieTxBandwidthRatio}};
-  MetricResult planned_results[3]{};
-  t.Expect(Query(gpu, planned, 3, planned_results) == QueryStatus::kSuccess &&
+      {MetricId::kMemoryControllerActiveRatio}};
+  MetricResult planned_results[2]{};
+  t.Expect(Query(gpu, planned, 2, planned_results) == QueryStatus::kSuccess &&
            planned_results[0].status == MetricStatus::kNotImplemented &&
-           planned_results[1].status == MetricStatus::kNotImplemented &&
-           planned_results[2].status == MetricStatus::kNotImplemented,
+           planned_results[1].status == MetricStatus::kNotImplemented,
            "unimplemented metrics have explicit status");
+  MetricRequest rates[] = {{MetricId::kPcieRxThroughput}, {MetricId::kPcieRxBandwidthRatio},
+                           {MetricId::kPcieRxThroughput}, {MetricId::kPcieTxBandwidthRatio}};
+  MetricResult rate_results[4]{};
+  auto before_rx = pcie_rx_calls.load(), before_tx = pcie_tx_calls.load();
+  t.Expect(Query(gpu, rates, 4, rate_results) == QueryStatus::kSuccess, "PCIe batch query");
+  if (pcie_missing) {
+    t.Expect(rate_results[0].status == MetricStatus::kNotSupported && rate_results[1].status == MetricStatus::kNotSupported, "PCIe missing symbol");
+  } else {
+    t.Expect(rate_results[0].status == MetricStatus::kSuccess && rate_results[0].uint64_value == (pcie_zero ? 0 : 84000) &&
+             pcie_rx_calls == before_rx + 1 && pcie_tx_calls == before_tx + 1, "PCIe RX and TX call reuse");
+    if (pcie_permission) t.Expect(rate_results[3].status == MetricStatus::kPermissionDenied, "TX permission independent of RX");
+    if (link_symbols_missing || link_generation > 5)
+      t.Expect(rate_results[1].status == MetricStatus::kNotSupported, "PCIe ratio requires known capacity");
+    else if (link_permission)
+      t.Expect(rate_results[1].status == MetricStatus::kPermissionDenied, "PCIe ratio capacity permission");
+    else if (link_width == 0)
+      t.Expect(rate_results[1].status == MetricStatus::kQueryFailed, "PCIe ratio invalid capacity");
+    if (!link_symbols_missing && !link_permission && link_generation <= 5 && link_width != 0)
+      t.Expect(rate_results[1].status == MetricStatus::kSuccess &&
+               rate_results[1].double_value == (pcie_zero ? 0.0 : 84000.0 /
+                   (link_generation == 1 ? 4000000000.0 : link_generation == 2 ? 8000000000.0 :
+                    link_generation == 3 ? 15753846153.0 : link_generation == 4 ? 31507692307.0 : 63015384615.0)),
+               "PCIe ratio and valid zero");
+  }
+  link_gen_calls = 0;
+  link_width_calls = 0;
   MetricRequest links[] = {{MetricId::kPcieLinkGeneration}, {MetricId::kPcieLinkWidth},
                            {MetricId::kPcieLinkPayloadCapacity}, {MetricId::kPcieLinkGeneration}};
   MetricResult link_results[4]{};

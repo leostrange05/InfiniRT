@@ -52,6 +52,7 @@ struct Nvml {
   decltype(&nvmlDeviceGetClockInfo) clock = nullptr;
   decltype(&nvmlDeviceGetCurrPcieLinkGeneration) pcie_generation = nullptr;
   decltype(&nvmlDeviceGetCurrPcieLinkWidth) pcie_width = nullptr;
+  decltype(&nvmlDeviceGetPcieThroughput) pcie_throughput = nullptr;
   decltype(&nvmlDeviceGetPowerUsage) power = nullptr;
   decltype(&nvmlDeviceGetTemperature) temperature = nullptr;
   decltype(&nvmlDeviceGetPowerManagementLimit) power_limit = nullptr;
@@ -74,6 +75,7 @@ struct Nvml {
     LOAD(clock, "nvmlDeviceGetClockInfo");
     LOAD(pcie_generation, "nvmlDeviceGetCurrPcieLinkGeneration");
     LOAD(pcie_width, "nvmlDeviceGetCurrPcieLinkWidth");
+    LOAD(pcie_throughput, "nvmlDeviceGetPcieThroughput");
     LOAD(power, "nvmlDeviceGetPowerUsage");
     LOAD(temperature, "nvmlDeviceGetTemperature");
     LOAD(power_limit, "nvmlDeviceGetPowerManagementLimit");
@@ -178,6 +180,41 @@ class Batch {
     if (id == MetricId::kPciBusId) {
       Set(id, NVML_SUCCESS, bus_observation_time_ns_); String(id, bus_); return;
     }
+    if (id == MetricId::kPcieTxBandwidthRatio || id == MetricId::kPcieRxBandwidthRatio) {
+      const auto traffic = Get(id == MetricId::kPcieTxBandwidthRatio
+                                   ? MetricId::kPcieTxThroughput : MetricId::kPcieRxThroughput);
+      if (traffic.status != MetricStatus::kSuccess) {
+        auto& out = results_[static_cast<unsigned>(id)];
+        out = traffic; out.id = id; done_[static_cast<unsigned>(id)] = true; return;
+      }
+      const auto capacity = Get(MetricId::kPcieLinkPayloadCapacity);
+      if (capacity.status != MetricStatus::kSuccess || capacity.uint64_value == 0) {
+        auto& out = results_[static_cast<unsigned>(id)];
+        out = capacity; out.id = id; done_[static_cast<unsigned>(id)] = true;
+        if (capacity.status == MetricStatus::kSuccess) { out.status = MetricStatus::kQueryFailed; out.type = ValueType::kNone; }
+        return;
+      }
+      const auto time = traffic.observation_time_ns > capacity.observation_time_ns
+                            ? traffic.observation_time_ns : capacity.observation_time_ns;
+      Set(id, NVML_SUCCESS, time);
+      results_[static_cast<unsigned>(id)].sampling_window_ns = traffic.sampling_window_ns;
+      Double(id, static_cast<double>(traffic.uint64_value) / static_cast<double>(capacity.uint64_value));
+      return;
+    }
+    if (id == MetricId::kPcieTxThroughput || id == MetricId::kPcieRxThroughput) {
+      unsigned int kb_per_second = 0;
+      const auto status = nvml_.pcie_throughput
+          ? nvml_.pcie_throughput(device_, id == MetricId::kPcieTxThroughput
+                                             ? NVML_PCIE_UTIL_TX_BYTES : NVML_PCIE_UTIL_RX_BYTES,
+                                  &kb_per_second)
+          : NVML_ERROR_FUNCTION_NOT_FOUND;
+      Set(id, status, Now());
+      // NVML specifies KB/s. NVIDIA's monitoring sample uses 1000 KB/MB;
+      // SI prefixes define one MB as 10^6 bytes.
+      Uint(id, static_cast<std::uint64_t>(kb_per_second) * 1000ULL);
+      if (status == NVML_SUCCESS) results_[static_cast<unsigned>(id)].sampling_window_ns = 20000000ULL;
+      return;
+    }
     if (id == MetricId::kPcieLinkPayloadCapacity) {
       auto gen = Get(MetricId::kPcieLinkGeneration);
       if (gen.status != MetricStatus::kSuccess) {
@@ -260,7 +297,7 @@ class Batch {
   const char* bus_;
   std::uint64_t bus_observation_time_ns_;
   static constexpr std::size_t kCacheSize =
-      static_cast<std::size_t>(MetricId::kPcieLinkPayloadCapacity) + 1;
+      static_cast<std::size_t>(MetricId::kPcieRxBandwidthRatio) + 1;
   std::array<bool, kCacheSize> done_{};
   std::array<MetricResult, kCacheSize> results_{};
 };

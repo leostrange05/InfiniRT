@@ -177,6 +177,40 @@ if(WITH_ASCEND)
     _infinirt_use_backend_runtime(
         "${INFINI_RT_ASCEND_INCLUDE_DIRS}"
         "${ASCEND_HOME}/lib64/libascendcl.so;${ASCEND_HAL_LIB};${CMAKE_DL_LIBS}")
+
+    # The management SDK is optional and loaded dynamically. Compile this
+    # first adapter only when both installed SDK headers declare every mapping
+    # and metric function we use; no manually reconstructed ABI or stub link.
+    find_path(INFINI_RT_DCMI_INCLUDE_DIR dcmi_interface_api.h
+        HINTS "${ASCEND_ROOT}/driver/include" "${ASCEND_HOME}/include" "/usr/local/dcmi")
+    if(INFINI_RT_DCMI_INCLUDE_DIR)
+        target_compile_definitions(infinirt PRIVATE INFINI_RT_HAS_ASCEND_DCMI_HEADER=1)
+        include(CheckCXXSourceCompiles)
+        set(_infinirt_saved_required_includes "${CMAKE_REQUIRED_INCLUDES}")
+        set(CMAKE_REQUIRED_INCLUDES "${INFINI_RT_ASCEND_INCLUDE_DIRS};${INFINI_RT_DCMI_INCLUDE_DIR}")
+        check_cxx_source_compiles("#include <acl/acl.h>
+#include <dcmi_interface_api.h>
+int main() {
+  using A = decltype(&aclrtGetLogicDevIdByUserDevId);
+  using B = decltype(&dcmi_init);
+  using C = decltype(&dcmi_get_card_id_device_id_from_logicid);
+  using D = decltype(&dcmi_get_device_logic_id);
+  using E = decltype(&dcmi_get_device_temperature);
+  using F = decltype(&dcmi_get_device_power_info);
+  return sizeof(A)+sizeof(B)+sizeof(C)+sizeof(D)+sizeof(E)+sizeof(F) == 0;
+}" INFINI_RT_ASCEND_TELEMETRY_SDK_COMPATIBLE)
+        set(CMAKE_REQUIRED_INCLUDES "${_infinirt_saved_required_includes}")
+        if(INFINI_RT_ASCEND_TELEMETRY_SDK_COMPATIBLE)
+            target_sources(infinirt PRIVATE telemetry/ascend.cc)
+            target_include_directories(infinirt PRIVATE "${INFINI_RT_DCMI_INCLUDE_DIR}")
+            target_compile_definitions(infinirt PRIVATE INFINI_RT_HAS_ASCEND_DCMI=1)
+            message(STATUS "InfiniRT telemetry: Ascend DCMI adapter compiled (runtime support unverified)")
+        else()
+            message(STATUS "InfiniRT telemetry: installed Ascend SDK lacks required declarations")
+        endif()
+    else()
+        message(STATUS "InfiniRT telemetry: DCMI headers not found; Ascend adapter unavailable")
+    endif()
 endif()
 
 target_include_directories(infinirt

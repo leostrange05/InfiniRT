@@ -55,8 +55,12 @@ The older `nvmlDeviceGetPcieThroughput` reports KB/s from a 20 ms interval for
 fully supported Maxwell or newer devices and is documented as unsupported in
 vGPU VMs. The API page does not explicitly define the KB multiplier. The NVML
 change log also records a reverted fix for a previously reported 1000x issue;
-it does not provide a complete universal device/driver correction table. No
-fallback conversion is implemented. An A100 transfer experiment is an optional
+it does not provide a complete universal device/driver correction table.
+[NVIDIA's monitoring example](https://github.com/NVIDIA/gpu-monitoring-tools/blob/master/bindings/go/nvml/nvml.go)
+converts the reported KB/s to MB/s by dividing by 1000. Under decimal SI
+prefixes this implies 1000 B per KB; the adapter follows that contract without
+a driver-specific workaround. This inference has not yet been validated with
+the new adapter on A100. An A100 transfer experiment is an optional
 consistency check, never a source of universal coefficients.
 [Device queries](https://docs.nvidia.com/deploy/nvml-api/latest/api/group__nvmlDeviceQueries.html).
 

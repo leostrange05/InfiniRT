@@ -10,7 +10,8 @@ coverage, but no hardware test on a GPU that reports MIG unsupported. CUDA logic
 through PCI ID and UUID, never assumed to be NVML or DCGM ordinals.
 
 The following new enum IDs reserve semantics only. NVIDIA returns
-`kNotImplemented`, including when NVML is unavailable; no DCGM backend,
+`kNotImplemented`, including when NVML is unavailable, except for the PCIe
+bandwidth ratio IDs implemented with NVML; no DCGM backend,
 watch, sampler, or DCGM runtime dependency has been added. Older libraries see
 these IDs as unknown. Enum additions do not change the V1 struct layout or the
 stride of arrays. If freshness, stale/not-yet-sampled/counter-busy states or
@@ -27,8 +28,8 @@ structures and entry points; never reinterpret a V1 value or its zero timestamp.
 | MemoryControllerActiveRatio | Fraction of cycles the device memory interface sends or receives | DCGM profiling 1005 | Reserved; not implemented; not byte bandwidth / peak |
 | MemoryReadThroughput, MemoryWriteThroughput | Measured device-memory bytes/s by direction | No verified source yet | Reserved; not implemented |
 | MemoryBandwidthUtilRatio | Measured bytes/s against an explicitly documented capacity baseline | No verified compatible source yet | Reserved; not implemented |
-| PcieTxThroughput, PcieRxThroughput | GPU to host, host to GPU bytes/s | NVML byte counters or raw throughput | NVIDIA returns `kNotImplemented`; portable conversion/continuity semantics remain unverified |
-| PcieTxBandwidthRatio, PcieRxBandwidthRatio | Measured traffic divided by an explicit per-direction baseline | Needs reliable throughput | Reserved; not implemented |
+| PcieTxThroughput, PcieRxThroughput | GPU to host, host to GPU bytes/s | NVML 20 ms throughput | Implemented using the documented NVML contract; not yet A100 tested |
+| PcieTxBandwidthRatio, PcieRxBandwidthRatio | Measured traffic divided by theoretical per-direction capacity | NVML throughput and current PCIe link | Implemented; not yet A100 tested |
 | NvlinkTxThroughput, NvlinkRxThroughput | Real interconnect traffic by direction | DCGM profiling or NVML counters, semantics to verify | Reserved; not implemented; current A100 pair has no direct NVLink |
 
 [NVIDIA's field definitions](https://docs.nvidia.com/datacenter/dcgm/latest/dcgm-api/dcgm-api-field-ids.html)
@@ -43,9 +44,11 @@ scope and unit verification. NVML reports PCIe throughput as KB/s over a
 20 ms window but does not specify the KB multiplier in its API description;
 its [change log](https://docs.nvidia.com/deploy/nvml-api/latest/change-log.html)
 also records an earlier 1000x regression and revert. The original A100 probe
-does not establish a multiplier. Do not multiply by 1000 or 1024 without
-documented semantics. Experiments check consistency and cannot establish a
-universal conversion coefficient. See the independent native NVML probes in
+does not establish a multiplier. NVIDIA's own monitoring example uses decimal
+1000 KB per MB, so the adapter uses 1000 B per KB following SI units; this is
+an inference from that example and the public contract, not an experimental
+coefficient. No driver-specific workaround is applied. Experiments check
+consistency and cannot establish a universal coefficient. See the native probes in
 [NVML investigation](telemetry-nvml-investigation.md).
 
 ## DCGM investigation and lifecycle

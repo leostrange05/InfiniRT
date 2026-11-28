@@ -54,7 +54,8 @@ in a fixed 128-byte buffer. The supported NVML name and UUID fit this buffer.
 | CoreClock, MemoryClock | uint64, MHz | SM and memory clock frequency |
 | PowerUsage, PowerLimit | double, W | NVML GPU power usage and power management limit |
 | ChipTemperature | uint64, degrees C | GPU temperature |
-| PcieTxThroughput, PcieRxThroughput | uint64, B/s | Reserved V1 IDs; NVIDIA returns `kNotImplemented`, see below |
+| PcieTxThroughput, PcieRxThroughput | uint64, B/s | GPU-centric NVML TX/RX traffic over its documented 20 ms interval |
+| PcieTxBandwidthRatio, PcieRxBandwidthRatio | double, ratio | TX/RX throughput divided by the current theoretical one-direction encoded capacity |
 | PcieLinkGeneration, PcieLinkWidth | uint64 | Current negotiated PCIe generation and number of lanes, via NVML |
 | PcieLinkPayloadCapacity | uint64, B/s | Calculated one-direction line capacity after physical encoding, before protocol overhead; Gen 1–5 only |
 
@@ -74,34 +75,35 @@ In a follow-up, both A100 example queries also reported PCIe Gen4 x16 and the
 corresponding theoretical capacity; the supplied output did not include an
 independent `nvidia-smi -q` link-state comparison.
 
-CPU telemetry is unsupported. Ascend, Cambricon, MetaX, Moore, and Iluvatar
-telemetry are not implemented; SDK availability does not mean the InfiniRT
-adapter exists. Hygon, T-Head and Mars are also unimplemented. An enabled
-unimplemented backend returns `kNotImplemented`; a disabled backend returns
+CPU telemetry is unsupported. An initial Ascend DCMI adapter for power and
+chip temperature is written but has not been built against the target SDK or
+tested on 310P; see [Ascend investigation](telemetry-ascend-probe.md).
+Other Ascend metrics and Cambricon, MetaX, Moore, Iluvatar, Hygon, T-Head and
+Mars adapters are unimplemented. An enabled unimplemented backend returns
+`kNotImplemented`; a disabled backend returns
 `kBackendNotEnabled`.
 
 `PowerLimit` uses `nvmlDeviceGetPowerManagementLimit`. It is not the effective
 limit after all limiters, which NVML exposes separately through
 `nvmlDeviceGetEnforcedPowerLimit`; the two can differ.
 
-NVIDIA documents PCIe throughput as KB/s but does not specify the KB multiplier
-at the API. The v565-to-v570 change log records a reverted fix for an earlier
-1000x reporting issue; it does not establish the behavior of every v575 device.
-An independent probe on the target A100 obtained raw values, so the current
-`kNotImplemented` status represents the missing portable implementation; it
-does not indicate that the hardware lacks PCIe telemetry. Earlier revisions
-returned `kNotSupported` for these two IDs; applications must check the status.
-We do not infer an exact B/s conversion or a universal driver correction from
-experiments. PCIe IDs remain unimplemented until the documented semantics suffice
-for a portable implementation. PCIe rates,
-once implemented, represent measured traffic, not peak or remaining bandwidth.
+NVML specifies throughput in KB/s over 20 ms. NVIDIA's official monitoring
+example divides that value by 1000 for MB/s; applying decimal SI prefixes gives
+1000 B per reported KB. The adapter follows that contract, not a coefficient
+fitted from an A100 experiment. The v565-to-v570 change log records a reverted
+fix for a 1000x issue; affected devices/versions are not fully specified, so
+the adapter does not apply a guessed version correction. Driver-reported values
+may be affected by driver defects. TX is GPU-to-host and RX host-to-GPU.
+PCIe rates represent measured traffic, not peak or remaining bandwidth.
 See [NVML device queries](https://docs.nvidia.com/deploy/nvml-api/latest/api/group__nvmlDeviceQueries.html)
-and its [change log](https://docs.nvidia.com/deploy/nvml-api/620/change-log.html).
+and its [change log](https://docs.nvidia.com/deploy/nvml-api/620/change-log.html),
+and [NVIDIA's monitoring example](https://github.com/NVIDIA/gpu-monitoring-tools/blob/master/bindings/go/nvml/nvml.go).
+The throughput and ratios are implemented but not yet built or tested on A100.
 No HBM bandwidth, occupancy, Tensor Core or NVLink throughput is implemented.
 See [validation and performance tools](telemetry-validation.md) for the opt-in
 PCIe consistency experiment and low-overhead telemetry latency benchmark.
 The appended IDs for SM activity, occupancy, tensor activity, memory controller
-activity, memory throughput/bandwidth, PCIe utilization and NVLink throughput
+activity, memory throughput/bandwidth and NVLink throughput
 are reserved and return `kNotImplemented` on NVIDIA. Their definitions and
 the evidence required for implementation are in [resource metrics](telemetry-resource-metrics.md).
 
@@ -113,6 +115,9 @@ Generation and width are separate observations and may change between calls;
 their later software observation time is used for the derived result. Unknown
 generations, including Gen6, are not converted. Neither this capacity nor its
 difference with traffic is a promise of remaining bandwidth.
+Ratios use separately queried throughput, generation and width; the readings
+are not an atomic snapshot, and protocol overhead/traffic scope are not the same
+as the theoretical line capacity. Ratios may exceed one and are not clamped.
 
 ## Timing
 
@@ -121,7 +126,8 @@ vendor call, or zero if no observation was made. It is not a hardware sample
 time. For a cached `PciBusId`, it is the time of the original CUDA PCI lookup,
 not the time of the latest query. `hardware_sample_time_ns` and
 `sampling_window_ns` are zero (unknown)
-in this version. NVML utilization values summarize a hardware-dependent window;
+in this version except the documented 20 ms window for NVIDIA PCIe throughput
+and ratios. NVML utilization values summarize a hardware-dependent window;
 the API used does not supply the exact window. NVML power can be instantaneous
 or averaged depending on the GPU. Batch results are not an atomic snapshot.
 Metrics obtained by one memory or utilization call share the result and

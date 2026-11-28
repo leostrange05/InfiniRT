@@ -221,14 +221,14 @@ See [resource metrics](telemetry-resource-metrics.md) for further details.
 
 ## Opt-in active PCIe consistency experiment
 
-The public V1 PCIe metrics now return `kNotImplemented` on NVIDIA: NVML exposes a raw
-value documented as KB/s, but the supplied documentation does not disambiguate
-the byte multiplier at the API. The NVIDIA
+NVIDIA PCIe throughput and ratios have since been implemented, but have not yet
+been validated on A100. NVML exposes a raw value documented as KB/s. The NVIDIA
 [v565-to-v570 change log](https://docs.nvidia.com/deploy/nvml-api/latest/change-log.html)
 records a reverted fix for a 1000x reporting issue. Neither that entry nor a
 single `nvidia-smi` comparison establishes an appropriate conversion for a
-particular v575 device. The original independent probe demonstrates raw readings,
-not the multiplier. No automatic conversion is made here.
+particular v575 device. The adapter uses the public contract and NVIDIA's
+monitoring example's decimal convention, without experimental calibration or a
+driver-version correction.
 
 This experiment is **not enabled or run by default**. Build it explicitly on a
 Linux NVIDIA machine with CUDA and `nvml.h`; it dynamically loads NVML:

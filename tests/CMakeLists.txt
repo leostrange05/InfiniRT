@@ -87,7 +87,7 @@ add_test(NAME test_telemetry_init_failure COMMAND test_telemetry_mock init-failu
 add_test(NAME test_telemetry_uuid_mismatch COMMAND test_telemetry_mock mismatch)
 add_test(NAME test_telemetry_power_limit COMMAND test_telemetry_mock power-limit)
 add_test(NAME test_telemetry_concurrent_first COMMAND test_telemetry_mock concurrent-first)
-foreach(_case non-mig non-mig-mismatch mig-permission link-missing link-permission link-gen1 link-gen2 link-gen3 link-gen5 link-gen6 link-zero)
+foreach(_case non-mig non-mig-mismatch mig-permission link-missing link-permission link-gen1 link-gen2 link-gen3 link-gen5 link-gen6 link-zero pcie-missing pcie-permission pcie-zero)
     add_test(NAME test_telemetry_${_case} COMMAND test_telemetry_mock ${_case})
 endforeach()
 add_executable(test_telemetry_no_nvml test_telemetry_no_nvml.cc
@@ -97,6 +97,21 @@ target_include_directories(test_telemetry_no_nvml PRIVATE ${PROJECT_SOURCE_DIR}/
 target_compile_definitions(test_telemetry_no_nvml PRIVATE WITH_NVIDIA=1)
 target_compile_features(test_telemetry_no_nvml PRIVATE cxx_std_17)
 add_test(NAME test_telemetry_no_nvml COMMAND test_telemetry_no_nvml)
+# Test the Ascend adapter's mapping and per-metric failure logic with a small
+# fixture. Real SDK types are checked separately by the Ascend CMake probe.
+add_executable(test_telemetry_ascend_mock test_telemetry_ascend_mock.cc
+    ${PROJECT_SOURCE_DIR}/src/telemetry.cc
+    ${PROJECT_SOURCE_DIR}/src/telemetry/ascend.cc)
+target_include_directories(test_telemetry_ascend_mock PRIVATE
+    ${PROJECT_SOURCE_DIR}/tests/telemetry_ascend_mock
+    ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/generated/include)
+target_compile_definitions(test_telemetry_ascend_mock PRIVATE
+    WITH_ASCEND=1 INFINI_RT_HAS_ASCEND_DCMI=1)
+target_compile_features(test_telemetry_ascend_mock PRIVATE cxx_std_17)
+add_test(NAME test_telemetry_ascend_mock COMMAND test_telemetry_ascend_mock)
+foreach(_case missing mismatch missing_power tempfail)
+    add_test(NAME test_telemetry_ascend_${_case} COMMAND test_telemetry_ascend_mock ${_case})
+endforeach()
 add_executable(test_telemetry_pcie_gate test_telemetry_pcie_gate.cc)
 target_include_directories(test_telemetry_pcie_gate PRIVATE
     ${PROJECT_SOURCE_DIR}/tests/telemetry_mock ${PROJECT_SOURCE_DIR}/tests)

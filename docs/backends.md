@@ -64,10 +64,13 @@ consumer that includes `<infini/rt.h>`.
 The independent [telemetry API](api/telemetry.md) is available for every build.
 The NVIDIA adapter was built and tested on two A100 80GB PCIe GPUs with CUDA
 12.9 and driver 575.57.08. CPU-only and NVIDIA builds with NVML disabled also
-passed selected telemetry and install-consumer tests. PCIe throughput is pending
-sufficiently documented portable counter and timing semantics; MIG and other NVIDIA devices and driver versions remain
-unverified. CPU telemetry is unsupported, and other vendor telemetry adapters
-are not implemented. Runtime support in the table above does not imply telemetry
+passed selected telemetry and install-consumer tests. PCIe throughput and
+bandwidth ratios have since been implemented using NVML but require a fresh
+Linux build and A100 validation; MIG and other NVIDIA devices and driver versions remain
+unverified. CPU telemetry is unsupported. An initial Ascend DCMI power and
+temperature adapter is written but not yet built against the target SDK or
+tested on 310P; other vendor telemetry adapters are not implemented. Runtime
+support in the table above does not imply telemetry
 support. See [validation details](api/telemetry-validation.md#recorded-validation).
 Current PCIe generation, width and a Gen1–5 theoretical capacity were later
 built and queried on both A100 GPUs; see the follow-up validation record. Fine-grained

@@ -62,12 +62,10 @@ bool Known(MetricId id) {
 }
 bool Deferred(MetricId id) {
   switch (id) {
-    case MetricId::kPcieTxThroughput: case MetricId::kPcieRxThroughput:
     case MetricId::kComputeUnitActiveRatio: case MetricId::kComputeUnitOccupancyRatio:
     case MetricId::kTensorActiveRatio: case MetricId::kMemoryControllerActiveRatio:
     case MetricId::kMemoryBandwidthUtilRatio: case MetricId::kMemoryReadThroughput:
-    case MetricId::kMemoryWriteThroughput: case MetricId::kPcieTxBandwidthRatio:
-    case MetricId::kPcieRxBandwidthRatio: case MetricId::kNvlinkTxThroughput:
+    case MetricId::kMemoryWriteThroughput: case MetricId::kNvlinkTxThroughput:
     case MetricId::kNvlinkRxThroughput: return true;
     default: return false;
   }
@@ -101,6 +99,27 @@ QueryStatus Query(const Device& device, const MetricRequest* requests,
       if (Known(requests[i].id)) results[i].status = MetricStatus::kNotSupported;
     return QueryStatus::kSuccess;
   }
+#ifdef WITH_ASCEND
+  if (device.type() == Device::Type::kAscend) {
+    for (std::size_t i = 0; i < count; ++i) {
+      if (!Known(requests[i].id)) continue;
+      if (requests[i].id == MetricId::kPowerUsage || requests[i].id == MetricId::kChipTemperature) {
+#if defined(INFINI_RT_HAS_ASCEND_DCMI)
+        results[i].status = MetricStatus::kQueryFailed;
+#elif defined(INFINI_RT_HAS_ASCEND_DCMI_HEADER)
+        results[i].status = MetricStatus::kNotImplemented;
+#else
+        results[i].status = MetricStatus::kLibraryUnavailable;
+#endif
+      } else results[i].status = MetricStatus::kNotImplemented;
+    }
+#ifdef INFINI_RT_HAS_ASCEND_DCMI
+    return detail::QueryAscend(device, requests, count, results);
+#else
+    return QueryStatus::kSuccess;
+#endif
+  }
+#endif
   if (device.type() == Device::Type::kNvidia) {
 #ifdef WITH_NVIDIA
     int device_count = 0;

@@ -3,5 +3,6 @@
 #include <infini/rt/telemetry.h>
 namespace infini::rt::telemetry::detail {
 QueryStatus QueryNvidia(const Device&, const MetricRequest*, std::size_t, MetricResult*);
+QueryStatus QueryAscend(const Device&, const MetricRequest*, std::size_t, MetricResult*);
 }
 #endif

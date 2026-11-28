@@ -43,7 +43,8 @@ struct MetricResult {
   double double_value{};
   char string_value[128]{};
   // UTC Unix nanoseconds, recorded by software after the underlying call.
-  // A zero value means unknown. Hardware sample and window are not inferred.
+  // A zero value means unknown. Hardware sample and window are not inferred;
+  // sampling_window_ns may be set when the vendor documents the window.
   std::uint64_t observation_time_ns{};
   std::uint64_t hardware_sample_time_ns{};
   std::uint64_t sampling_window_ns{};
