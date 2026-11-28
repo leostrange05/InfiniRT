@@ -3,7 +3,14 @@ if(INFINI_RT_BUILD_TESTING)
 function(add_infini_rt_test target)
     add_executable(${target} ${ARGN})
     target_link_libraries(${target} PRIVATE infinirt)
-    add_test(NAME ${target} COMMAND ${target})
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_test(NAME ${target} COMMAND "${CMAKE_COMMAND}"
+            "-DINFINI_RT_TEST_EXECUTABLE=$<TARGET_FILE:${target}>"
+            "-DINFINI_RT_TEST_LIBRARY_DIR=$<TARGET_FILE_DIR:infinirt>"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/run_with_infinirt.cmake")
+    else()
+        add_test(NAME ${target} COMMAND ${target})
+    endif()
 endfunction()
 
 function(add_infini_rt_backend_runtime_test backend device_type runtime_header
@@ -41,6 +48,19 @@ endfunction()
 
 add_infini_rt_test(test_smoke test_smoke.cc)
 add_infini_rt_test(test_telemetry test_telemetry.cc)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # The old-library fixture shadows libinfinirt via LD_LIBRARY_PATH. This
+    # regression test verifies the test runner still loads the build's library.
+    add_library(test_telemetry_old_infinirt SHARED telemetry_old_infinirt.cc)
+    set_target_properties(test_telemetry_old_infinirt PROPERTIES
+        OUTPUT_NAME infinirt
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/telemetry_old")
+    add_test(NAME test_telemetry_library_selection COMMAND "${CMAKE_COMMAND}"
+        "-DINFINI_RT_TEST_EXECUTABLE=$<TARGET_FILE:test_telemetry>"
+        "-DINFINI_RT_TEST_LIBRARY_DIR=$<TARGET_FILE_DIR:infinirt>"
+        "-DINFINI_RT_TEST_OLD_LIBRARY_DIR=$<TARGET_FILE_DIR:test_telemetry_old_infinirt>"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/test_library_selection.cmake")
+endif()
 if(WITH_CPU)
     target_compile_definitions(test_telemetry PRIVATE INFINI_RT_TEST_WITH_CPU=1)
 endif()

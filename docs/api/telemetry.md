@@ -112,6 +112,18 @@ Missing MIG-mode verification, enabled MIG mode, or UUID mismatch returns
 is not implemented. No NVML ordinal fallback is used. CUDA_VISIBLE_DEVICES
 filtering and reordering must be validated on the target machine.
 
+On Linux, an existing `LD_LIBRARY_PATH` may select an older `libinfinirt.so`
+before the new build's RUNPATH. When running the example directly, prepend the
+build library directory for that command, preserving the existing paths:
+
+```sh
+LD_LIBRARY_PATH="/tmp/infinirt-telemetry-build/src${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+  /tmp/infinirt-telemetry-build/infinirt_telemetry_example 0 --threads
+```
+
+CTest prepends the appropriate build or test-install library directory for each
+test process. This does not change the shell environment or any existing install.
+
 ## ABI
 
 `MetricRequest`, `MetricResult`, enum representations and numeric values are V1

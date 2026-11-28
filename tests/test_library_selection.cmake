@@ -1,0 +1,10 @@
+if(NOT INFINI_RT_TEST_OLD_LIBRARY_DIR)
+    message(FATAL_ERROR "The old-library fixture directory is required")
+endif()
+
+if(DEFINED ENV{LD_LIBRARY_PATH} AND NOT "$ENV{LD_LIBRARY_PATH}" STREQUAL "")
+    set(ENV{LD_LIBRARY_PATH} "${INFINI_RT_TEST_OLD_LIBRARY_DIR}:$ENV{LD_LIBRARY_PATH}")
+else()
+    set(ENV{LD_LIBRARY_PATH} "${INFINI_RT_TEST_OLD_LIBRARY_DIR}")
+endif()
+include("${CMAKE_CURRENT_LIST_DIR}/run_with_infinirt.cmake")

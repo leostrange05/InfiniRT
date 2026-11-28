@@ -70,5 +70,12 @@ if(INFINI_RT_CONSUMER_BACKEND
 endif()
 
 enable_testing()
-add_test(NAME run_infinirt_install_consumer
-         COMMAND infinirt_install_consumer)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_test(NAME run_infinirt_install_consumer COMMAND "${CMAKE_COMMAND}"
+        "-DINFINI_RT_TEST_EXECUTABLE=$<TARGET_FILE:infinirt_install_consumer>"
+        "-DINFINI_RT_TEST_LIBRARY_DIR=$<TARGET_FILE_DIR:InfiniRT::infinirt>"
+        -P "${CMAKE_CURRENT_LIST_DIR}/../run_with_infinirt.cmake")
+else()
+    add_test(NAME run_infinirt_install_consumer
+             COMMAND infinirt_install_consumer)
+endif()
