@@ -1,0 +1,122 @@
+# Hardware telemetry API (V1)
+
+Include `<infini/rt/telemetry.h>` and link `InfiniRT::infinirt`.
+The API is independent of the thread-local Runtime selection and queries an
+explicit `Device`. It does not set the current device or synchronize the GPU.
+
+```cpp
+#include <infini/rt/telemetry.h>
+
+namespace rt = infini::rt;
+namespace tel = infini::rt::telemetry;
+
+tel::MetricRequest requests[] = {
+    {tel::MetricId::kMemoryFree}, {tel::MetricId::kComputeActiveRatio}};
+tel::MetricResult results[2];
+auto status = tel::Query(rt::Device{rt::Device::Type::kNvidia, 0},
+                         requests, 2, results);
+if (status == tel::QueryStatus::kSuccess &&
+    results[0].status == tel::MetricStatus::kSuccess) {
+  auto bytes = results[0].uint64_value;
+  (void)bytes;
+}
+```
+
+`Query` returns overall status, and writes one initialized result per request,
+including for unknown IDs and overall device errors. For a non-empty request
+both array pointers must be non-null and point to `count` valid elements; the
+arrays must not overlap. A zero-length request allows null pointers. Invalid
+arguments return `kInvalidArgument`, a negative index, an invalid type, an
+invalid CPU index, or, for a non-empty NVIDIA query, a CUDA ordinal outside the
+visible device count returns `kInvalidDevice`; CUDA-wide failures return `kError`.
+An unavailable, disabled,
+or unimplemented backend is reported per metric. Non-NVIDIA positive device
+indices are not validated until their adapters are implemented.
+
+Per-metric statuses are `kSuccess`, `kNotSupported`, `kBackendNotEnabled`,
+`kLibraryUnavailable`, `kNotImplemented`, `kPermissionDenied`, `kQueryFailed`
+and `kDeviceUnmappable`. Values are valid only for `kSuccess`; a valid zero is
+not a failure. `backend_error` is a raw CUDA or NVML status if available; it is
+for diagnostics and is not a portable error code. Strings are NUL-terminated
+in a fixed 128-byte buffer. The supported NVML name and UUID fit this buffer.
+
+## Metrics and NVIDIA implementation
+
+| Metric ID (prefix `k`) | Value | Meaning |
+| --- | --- | --- |
+| DeviceName | string | Device model |
+| DeviceUuid | string | Physical GPU UUID |
+| PciBusId | string | CUDA device PCI bus ID |
+| MemoryTotal, MemoryFree | uint64, B | Total and free device memory |
+| MemoryUsedRatio | double, ratio | `(total - free) / total`; may include driver reservations |
+| ComputeActiveRatio | double, ratio | Fraction of the NVML sample period with at least one kernel executing; not SM occupancy or remaining FLOPS |
+| MemoryActiveRatio | double, ratio | Fraction of the NVML sample period with global memory read/write activity; not memory bandwidth utilization |
+| CoreClock, MemoryClock | uint64, MHz | SM and memory clock frequency |
+| PowerUsage, PowerLimit | double, W | NVML GPU power usage and current power management limit |
+| ChipTemperature | uint64, ¡ãC | GPU temperature |
+| PcieTxThroughput, PcieRxThroughput | uint64, B/s | Reserved V1 IDs; currently return `kNotSupported`, see below |
+
+The NVIDIA code for all rows other than PCIe throughput is implemented but has
+**not** yet been built with the real CUDA/NVML headers or tested on hardware in
+this change. `PowerLimit` and PCI bus ID also need real-device validation. The
+previous independent NVML probe is not a validation of this implementation.
+CPU telemetry is unsupported. Ascend, Cambricon, MetaX, Moore, and Iluvatar
+telemetry are not implemented; SDK availability does not mean the InfiniRT
+adapter exists. Hygon, T-Head and Mars are also unimplemented. An enabled
+unimplemented backend returns `kNotImplemented`; a disabled backend returns
+`kBackendNotEnabled`.
+
+NVIDIA documents PCIe throughput as KB/s but does not specify the KB multiplier
+at the API, and records a historical 1000x throughput issue and reverted fix.
+We do not infer an exact B/s conversion. PCIe IDs remain unsupported until the
+units and the behavior of the target driver have been verified. PCIe rates,
+once implemented, represent measured traffic, not peak or remaining bandwidth.
+See [NVML device queries](https://docs.nvidia.com/deploy/nvml-api/latest/api/group__nvmlDeviceQueries.html)
+and its [change log](https://docs.nvidia.com/deploy/nvml-api/620/change-log.html).
+No HBM bandwidth, occupancy, Tensor Core or NVLink throughput is implemented.
+
+## Timing
+
+`observation_time_ns` is UTC Unix nanoseconds recorded by software after a
+vendor call, or zero if no observation was made. It is not a hardware sample
+time. `hardware_sample_time_ns` and `sampling_window_ns` are zero (unknown)
+in this version. NVML utilization values summarize a hardware-dependent window;
+the API used does not supply the exact window. NVML power can be instantaneous
+or averaged depending on the GPU. Batch results are not an atomic snapshot.
+Metrics obtained by one memory or utilization call share the result and
+observation time. Duplicate metric requests reuse the first result in that call.
+There is no background sampler or cross-query sample cache.
+
+## Optional dependency and mapping
+
+On Linux NVIDIA builds, CMake looks for `nvml.h` when
+`INFINI_RT_ENABLE_NVML=ON` (default). If it is absent, the public API still
+builds and NVIDIA metrics report `kLibraryUnavailable`. Set the option to OFF
+to explicitly build the same fallback. The adapter resolves
+`libnvidia-ml.so.1` and symbols at runtime; it is not a linked dependency and
+consumers do not need NVML headers. Missing essential symbols or library report
+unavailable; missing optional metric symbols report unsupported. Initialization
+is performed once. The initialized NVML library and successful device handles
+are retained until process exit, deliberately without `nvmlShutdown`/`dlclose`
+to avoid racing active callers during static destruction. The OS reclaims them.
+An initialization failure is retained for the process lifetime; retry requires
+restarting the process. Only initial handle cache access takes a mutex; metric
+calls do not hold it. CUDA/NVML configuration and device topology are assumed
+stable for the process lifetime; restart after device reset or reconfiguration.
+
+CUDA's visible logical index is resolved to a PCI bus ID. The adapter looks up
+the NVML physical handle by PCI ID, checks MIG mode is disabled,
+and checks its UUID against the CUDA device UUID before caching the handle.
+Missing MIG-mode verification, enabled MIG mode, or UUID mismatch returns
+`kDeviceUnmappable`. This deliberately rejects all MIG-enabled GPUs; MIG support
+is not implemented. No NVML ordinal fallback is used. CUDA_VISIBLE_DEVICES
+filtering and reordering must be validated on the target machine.
+
+## ABI
+
+`MetricRequest`, `MetricResult`, enum representations and numeric values are V1
+and must not change. New metric IDs may be appended using unused numeric values.
+A future change to either structure, array stride, or existing type/meaning
+requires new versioned types and a new query entry point. This API uses C++17
+and follows the same compiler/C++ ABI requirements as the existing library; it
+is not a C ABI.

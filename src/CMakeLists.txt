@@ -17,6 +17,22 @@ target_sources(infinirt PRIVATE
     ${BASE_SRCS}
     ${PROJECT_SOURCE_DIR}/generated/src/runtime_dispatch.cc)
 
+# NVML is an optional, private runtime-loaded dependency. Its headers are
+# needed only to compile the NVIDIA adapter; no NVML library is linked.
+if(WITH_NVIDIA AND INFINI_RT_ENABLE_NVML AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_path(INFINI_RT_NVML_INCLUDE_DIR nvml.h
+        HINTS ${CUDAToolkit_INCLUDE_DIRS})
+    if(INFINI_RT_NVML_INCLUDE_DIR)
+        target_sources(infinirt PRIVATE telemetry/nvidia.cc)
+        target_include_directories(infinirt PRIVATE ${INFINI_RT_NVML_INCLUDE_DIR})
+        target_compile_definitions(infinirt PRIVATE INFINI_RT_HAS_NVML=1)
+        target_link_libraries(infinirt PRIVATE ${CMAKE_DL_LIBS})
+        message(STATUS "InfiniRT telemetry: NVML adapter enabled")
+    else()
+        message(STATUS "InfiniRT telemetry: nvml.h not found; NVIDIA telemetry unavailable")
+    endif()
+endif()
+
 if(WITH_CPU)
     target_compile_definitions(infinirt PUBLIC WITH_CPU=1)
 

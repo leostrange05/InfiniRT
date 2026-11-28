@@ -40,6 +40,38 @@ function(add_infini_rt_backend_graph_test backend device_type supports_graph_cap
 endfunction()
 
 add_infini_rt_test(test_smoke test_smoke.cc)
+add_infini_rt_test(test_telemetry test_telemetry.cc)
+if(WITH_CPU)
+    target_compile_definitions(test_telemetry PRIVATE INFINI_RT_TEST_WITH_CPU=1)
+endif()
+if(WITH_ASCEND)
+    target_compile_definitions(test_telemetry PRIVATE INFINI_RT_TEST_WITH_ASCEND=1)
+endif()
+
+# Compile the production adapter against a small controlled SDK/loader fixture.
+# The fixture is test-only and never participates in the installed library.
+add_executable(test_telemetry_mock test_telemetry_mock.cc
+    ${PROJECT_SOURCE_DIR}/src/telemetry.cc
+    ${PROJECT_SOURCE_DIR}/src/telemetry/nvidia.cc)
+target_include_directories(test_telemetry_mock PRIVATE
+    ${PROJECT_SOURCE_DIR}/tests/telemetry_mock ${PROJECT_SOURCE_DIR}/tests
+    ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/generated/include)
+target_compile_definitions(test_telemetry_mock PRIVATE
+    WITH_NVIDIA=1 INFINI_RT_HAS_NVML=1)
+target_compile_features(test_telemetry_mock PRIVATE cxx_std_17)
+find_package(Threads REQUIRED)
+target_link_libraries(test_telemetry_mock PRIVATE Threads::Threads)
+add_test(NAME test_telemetry_mock COMMAND test_telemetry_mock)
+add_test(NAME test_telemetry_missing_library COMMAND test_telemetry_mock missing)
+add_test(NAME test_telemetry_init_failure COMMAND test_telemetry_mock init-failure)
+add_test(NAME test_telemetry_uuid_mismatch COMMAND test_telemetry_mock mismatch)
+add_executable(test_telemetry_no_nvml test_telemetry_no_nvml.cc
+    ${PROJECT_SOURCE_DIR}/src/telemetry.cc)
+target_include_directories(test_telemetry_no_nvml PRIVATE ${PROJECT_SOURCE_DIR}/tests/telemetry_mock ${PROJECT_SOURCE_DIR}/tests
+    ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/generated/include)
+target_compile_definitions(test_telemetry_no_nvml PRIVATE WITH_NVIDIA=1)
+target_compile_features(test_telemetry_no_nvml PRIVATE cxx_std_17)
+add_test(NAME test_telemetry_no_nvml COMMAND test_telemetry_no_nvml)
 add_infini_rt_test(test_core test_core.cc)
 add_infini_rt_test(test_device_guard test_device_guard.cc)
 add_infini_rt_test(test_small_vector test_small_vector.cc)

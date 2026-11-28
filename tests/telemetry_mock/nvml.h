@@ -1,0 +1,20 @@
+#pragma once
+using nvmlDevice_t = void*;
+enum nvmlReturn_t { NVML_SUCCESS = 0, NVML_ERROR_NOT_SUPPORTED = 3, NVML_ERROR_NO_PERMISSION = 4, NVML_ERROR_LIBRARY_NOT_FOUND = 12, NVML_ERROR_FUNCTION_NOT_FOUND = 13, NVML_ERROR_UNKNOWN = 999 };
+enum nvmlClockType_t { NVML_CLOCK_SM, NVML_CLOCK_MEM };
+enum nvmlPcieUtilCounter_t { NVML_PCIE_UTIL_TX_BYTES, NVML_PCIE_UTIL_RX_BYTES };
+enum nvmlTemperatureSensors_t { NVML_TEMPERATURE_GPU };
+struct nvmlMemory_t { unsigned long long total, free, used; };
+struct nvmlUtilization_t { unsigned int gpu, memory; };
+nvmlReturn_t nvmlInit_v2();
+nvmlReturn_t nvmlDeviceGetHandleByPciBusId_v2(const char*, nvmlDevice_t*);
+nvmlReturn_t nvmlDeviceGetUUID(nvmlDevice_t, char*, unsigned int);
+nvmlReturn_t nvmlDeviceGetMigMode(nvmlDevice_t, unsigned int*, unsigned int*);
+nvmlReturn_t nvmlDeviceGetName(nvmlDevice_t, char*, unsigned int);
+nvmlReturn_t nvmlDeviceGetMemoryInfo(nvmlDevice_t, nvmlMemory_t*);
+nvmlReturn_t nvmlDeviceGetUtilizationRates(nvmlDevice_t, nvmlUtilization_t*);
+nvmlReturn_t nvmlDeviceGetClockInfo(nvmlDevice_t, nvmlClockType_t, unsigned int*);
+nvmlReturn_t nvmlDeviceGetPcieThroughput(nvmlDevice_t, nvmlPcieUtilCounter_t, unsigned int*);
+nvmlReturn_t nvmlDeviceGetPowerUsage(nvmlDevice_t, unsigned int*);
+nvmlReturn_t nvmlDeviceGetTemperature(nvmlDevice_t, nvmlTemperatureSensors_t, unsigned int*);
+nvmlReturn_t nvmlDeviceGetPowerManagementLimit(nvmlDevice_t, unsigned int*);

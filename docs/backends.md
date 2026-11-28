@@ -58,3 +58,11 @@ unsupported.
 Backend public wrappers may include vendor headers. For example, an NVIDIA
 build may require CUDA headers to be available when compiling a downstream
 consumer that includes `<infini/rt.h>`.
+
+## Hardware telemetry
+
+The independent [telemetry API](api/telemetry.md) is available for every build.
+The NVIDIA adapter is implemented but awaits Linux build and hardware validation;
+PCIe throughput is pending unit verification. CPU telemetry is unsupported, and
+other vendor telemetry adapters are not implemented. Runtime support in the
+table above does not imply telemetry support.

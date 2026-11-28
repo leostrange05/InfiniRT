@@ -1,0 +1,7 @@
+#ifndef INFINI_RT_TELEMETRY_BACKEND_H_
+#define INFINI_RT_TELEMETRY_BACKEND_H_
+#include <infini/rt/telemetry.h>
+namespace infini::rt::telemetry::detail {
+QueryStatus QueryNvidia(const Device&, const MetricRequest*, std::size_t, MetricResult*);
+}
+#endif
