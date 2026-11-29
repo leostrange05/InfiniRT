@@ -83,7 +83,7 @@ bool VendorCandidate(Device::Type type, MetricId id) {
     case MetricId::kMemoryUtilizationRatio: return type == Device::Type::kIluvatar;
     case MetricId::kPcieTxThroughput: case MetricId::kPcieRxThroughput:
     case MetricId::kPcieTxBandwidthRatio: case MetricId::kPcieRxBandwidthRatio:
-      return type == Device::Type::kIluvatar;
+      return type == Device::Type::kIluvatar || type == Device::Type::kMetax;
     default: return false;
   }
 }

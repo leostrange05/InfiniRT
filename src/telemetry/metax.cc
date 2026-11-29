@@ -44,6 +44,9 @@ struct Mxsml {
 #ifdef INFINI_RT_MXSML_HAS_UTILIZATION
   decltype(&mxSmlExDeviceGetUtilization) utilization{};
 #endif
+#ifdef INFINI_RT_MXSML_HAS_PCIE_THROUGHPUT
+  decltype(&mxSmlExGetPcieThroughput) throughput{};
+#endif
   std::mutex mutex; std::map<int, Mapping> devices;
   Mxsml() {
     so = dlopen("libmxsml.so", RTLD_NOW | RTLD_LOCAL);
@@ -56,6 +59,9 @@ struct Mxsml {
     LOAD(temperature, "mxSmlExDeviceGetTemperature"); LOAD(clock, "mxSmlExDeviceGetClockInfo");
 #ifdef INFINI_RT_MXSML_HAS_UTILIZATION
     LOAD(utilization, "mxSmlExDeviceGetUtilization");
+#endif
+#ifdef INFINI_RT_MXSML_HAS_PCIE_THROUGHPUT
+    LOAD(throughput, "mxSmlExGetPcieThroughput");
 #endif
 #undef LOAD
     if (!init || !ex_init) return;
@@ -110,7 +116,9 @@ bool Supported(MetricId id) {
     case MetricId::kMemoryTotal: case MetricId::kMemoryFree: case MetricId::kMemoryUsedRatio:
     case MetricId::kCoreClock: case MetricId::kMemoryClock: case MetricId::kPowerUsage:
     case MetricId::kChipTemperature: case MetricId::kPcieLinkGeneration: case MetricId::kPcieLinkWidth:
-    case MetricId::kPcieLinkPayloadCapacity: case MetricId::kComputeUtilizationRatio: return true;
+    case MetricId::kPcieLinkPayloadCapacity: case MetricId::kComputeUtilizationRatio:
+    case MetricId::kPcieTxThroughput: case MetricId::kPcieRxThroughput:
+    case MetricId::kPcieTxBandwidthRatio: case MetricId::kPcieRxBandwidthRatio: return true;
     default: return false;
   }
 }
@@ -139,12 +147,55 @@ QueryStatus QueryMetax(const Device& device, const MetricRequest* requests, std:
   bool memory_done = false; mxSmlExMemory_t memory{};
   mxSmlExReturn_t memory_status = MXSMLEX_ERROR_FUNCTION_NOT_FOUND; std::uint64_t memory_time = 0;
   bool pci_done = false; mxSmlPcieInfo_t pci{}; mxSmlReturn_t pci_status = MXSML_OperationNotSupport; std::uint64_t pci_time = 0;
+  bool traffic_done[2]{}; unsigned traffic[2]{};
+  mxSmlExReturn_t traffic_status[2]{MXSMLEX_ERROR_FUNCTION_NOT_FOUND, MXSMLEX_ERROR_FUNCTION_NOT_FOUND};
+  std::uint64_t traffic_time[2]{};
   for (std::size_t i = 0; i < count; ++i) {
     const auto id = requests[i].id;
     if (!Supported(id)) continue;
     const auto index = static_cast<unsigned>(id);
     if (index >= cache.size()) { results[i].status = MetricStatus::kNotSupported; continue; }
     auto& out = cache[index];
+    if (id == MetricId::kPcieTxThroughput || id == MetricId::kPcieRxThroughput ||
+        id == MetricId::kPcieTxBandwidthRatio || id == MetricId::kPcieRxBandwidthRatio) {
+      if (!done[index]) {
+        done[index] = true; out.id = id;
+        const unsigned direction = (id == MetricId::kPcieTxThroughput || id == MetricId::kPcieTxBandwidthRatio) ? 0 : 1;
+        const bool ratio = id == MetricId::kPcieTxBandwidthRatio || id == MetricId::kPcieRxBandwidthRatio;
+        if (!traffic_done[direction]) {
+          traffic_done[direction] = true;
+#ifdef INFINI_RT_MXSML_HAS_PCIE_THROUGHPUT
+          // Interpret TX/RX relative to the queried device, following the counter names.
+          if (lib.throughput) traffic_status[direction] = lib.throughput(map.device,
+              direction == 0 ? MXSMLEX_PCIE_UTIL_TX_BYTES : MXSMLEX_PCIE_UTIL_RX_BYTES, &traffic[direction]);
+#endif
+          traffic_time[direction] = Now();
+        }
+        out.status = Status(traffic_status[direction]);
+        out.backend_error = static_cast<int>(traffic_status[direction]);
+        out.observation_time_ns = traffic_time[direction];
+        if (out.status == MetricStatus::kSuccess) {
+          // MXSML documents KBytes/s; use the decimal SI kilo convention.
+          const std::uint64_t bytes_per_second = static_cast<std::uint64_t>(traffic[direction]) * 1000;
+          if (!ratio) { out.type = ValueType::kUint64; out.uint64_value = bytes_per_second; }
+          else {
+            if (!pci_done) { pci_done = true; if (lib.pcie) pci_status = lib.pcie(map.index, &pci); pci_time = Now(); }
+            if (pci_time > out.observation_time_ns) out.observation_time_ns = pci_time;
+            out.backend_error = static_cast<int>(pci_status);
+            if (pci_status == MXSML_PermissionDenied) out.status = MetricStatus::kPermissionDenied;
+            else if (pci_status == MXSML_OperationNotSupport) out.status = MetricStatus::kNotSupported;
+            else if (pci_status != MXSML_Success) out.status = MetricStatus::kQueryFailed;
+            else {
+              unsigned gen = pci.speed == 2.5f ? 1 : pci.speed == 5.0f ? 2 : pci.speed == 8.0f ? 3 : pci.speed == 16.0f ? 4 : pci.speed == 32.0f ? 5 : 0;
+              std::uint64_t capacity = 0;
+              if (!PcieCapacity(gen, pci.width, &capacity)) out.status = MetricStatus::kNotSupported;
+              else { out.type = ValueType::kDouble; out.double_value = static_cast<double>(bytes_per_second) / capacity; }
+            }
+          }
+        }
+      }
+      results[i] = out; continue;
+    }
     if (id == MetricId::kPcieLinkGeneration || id == MetricId::kPcieLinkWidth || id == MetricId::kPcieLinkPayloadCapacity) {
       if (!done[index]) {
         done[index] = true; out.id = id;

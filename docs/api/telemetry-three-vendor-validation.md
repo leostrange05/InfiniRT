@@ -29,10 +29,10 @@ runtime and real GPU. Mock coverage does not prove SDK or device compatibility.
 | Core and memory clocks | P, MHz | P, MHz | P, MHz according to binding |
 | Current PCIe generation and width | P / P | P / P, from documented GT/s and lanes | P / P |
 | PCIe encoded link capacity | P*, Gen 1–5 | P*, Gen 1–5 | P*, Gen 1–5 |
-| PCIe TX/RX and ratios | —: no documented MTML throughput API found | —: KBytes/s decimal/binary convention and direction scope not resolved | P*: IXML KB/s × 1000; direction and unit require real SDK/device confirmation |
+| PCIe TX/RX and ratios | —: no documented MTML throughput API found | P*: extension KBytes/s × 1000; direction and unit require real SDK/device confirmation | P*: IXML KB/s × 1000; direction and unit require real SDK/device confirmation |
 | Other metrics | — | — | — |
 | Public management header used offline | MTML 2.2.0 | MXSML 2.3.1 and extension in `go-mxsml` | `go-ixml/pkg/ixml/api.h` |
-| Mock coverage | identity mismatch, virtual/MPC rejection, memory/zero ratio, compute utilization, missing symbol/library, invalid data, power, concurrency | identity, virtual-mode rejection, memory reuse, compute utilization, missing symbol/library, invalid data, power, concurrency | identity mismatch, scope gate, compute/memory utilization, PCIe throughput/ratio, memory reuse, missing symbol/library, invalid data, power, concurrency |
+| Mock coverage | identity mismatch, virtual/MPC rejection, memory/zero ratio, compute utilization, missing symbol/library, invalid data, power, concurrency | identity, virtual-mode rejection, memory reuse, compute utilization, PCIe throughput/ratio, missing symbol/library, invalid data, power, concurrency | identity mismatch, scope gate, compute/memory utilization, PCIe throughput/ratio, memory reuse, missing symbol/library, invalid data, power, concurrency |
 | Full vendor SDK build / hardware | no / no | no / no | no / no |
 
 The provisional Moore memory ratio is `used / total`; this equals
@@ -52,16 +52,16 @@ The ratio divides the reported throughput by encoded theoretical link capacity;
 it is not measured bus busy time or guaranteed remaining bandwidth. Actual
 SDK/device behavior requires verification.
 
-The MetaX headers do not sufficiently establish the relevant throughput unit
-convention or direction scope across SDK versions.
-Link capacity uses the current generation and lane count, standard line encoding,
-and excludes protocol overhead. No throughput is manufactured from uncertain units, and
-graphics/memory utilization is not substituted for the defined active-time
-metrics. The MetaX base header calls its PCIe result `MBytes/s`, and its
-extension calls it `KBytes/s`, but neither resolves the decimal/binary
-convention or spells out device-relative direction. Vendor-specific semantics
-and support must be confirmed before implementing those metrics. The public
-MTML 2.2 header examined does not declare a PCIe throughput interface.
+The MetaX extension documents device-handle TX/RX throughput in KBytes/s; this
+adapter interprets kilo as decimal (1000 B), as in the SI convention. The
+device-relative TX/RX direction is inferred from the counter names and must be
+checked on real devices: the header does not spell it out. The header does not
+specify the aggregation window, hardware sample time, traffic scope, or
+decimal versus binary interpretation. Runtime behavior and model support are
+unverified. The ratio uses the independently read current link's encoded
+capacity, excludes protocol overhead from that capacity, and is not measured
+bus busy time or a guarantee of remaining bandwidth. The MTML 2.4 public API
+does not document a PCIe throughput query.
 
 ## Identity and constraints
 

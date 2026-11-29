@@ -11,6 +11,7 @@ using namespace infini::rt;
 using namespace infini::rt::telemetry;
 namespace {
 bool virtual_device = false, missing = false, bad_memory = false, bad_link = false, bad_util = false, missing_util = false; int calls = 0;
+bool missing_pcie = false, denied_pcie = false; int traffic_calls[2]{};
 const char* uuid = "GPU-00010203-0405-0607-0809-0a0b0c0d0e0f";
 mxSmlReturn_t Init() { return MXSML_Success; }
 unsigned Count() { return 1; }
@@ -29,6 +30,15 @@ mxSmlExReturn_t Power(mxSmlExDevice_t, unsigned* p) { *p=2500; return MXSMLEX_SU
 #ifdef INFINI_RT_MXSML_HAS_UTILIZATION
 mxSmlExReturn_t Util(mxSmlExDevice_t, mxSmlExUtilization_t* p) { p->gpu=bad_util ? 101 : 25; p->memory=99; return MXSMLEX_SUCCESS; }
 #endif
+#ifdef INFINI_RT_MXSML_HAS_PCIE_THROUGHPUT
+mxSmlExReturn_t Traffic(mxSmlExDevice_t, mxSmlExPcieUtilCounter_t direction, unsigned* p) {
+  const unsigned i = direction == MXSMLEX_PCIE_UTIL_TX_BYTES ? 0 : 1;
+  ++traffic_calls[i];
+  if (denied_pcie && i == 0) return MXSMLEX_ERROR_NO_PERMISSION;
+  *p = i == 0 ? 0 : 2000;
+  return MXSMLEX_SUCCESS;
+}
+#endif
 }
 mcError_t mcGetDeviceCount(int* p) { *p=1; return mcSuccess; }
 mcError_t mcGetDeviceProperties(mcDeviceProp_t* p, int) { for (int i=0;i<16;++i) p->uuid.bytes[i]=static_cast<char>(i); return mcSuccess; }
@@ -41,6 +51,9 @@ void* dlsym(void*, const char* s) {
 #ifdef INFINI_RT_MXSML_HAS_UTILIZATION
   if (!missing_util) { S("mxSmlExDeviceGetUtilization", Util); }
 #endif
+#ifdef INFINI_RT_MXSML_HAS_PCIE_THROUGHPUT
+  if (!missing_pcie) { S("mxSmlExGetPcieThroughput", Traffic); }
+#endif
 #undef S
   return nullptr;
 }
@@ -51,6 +64,8 @@ int main(int argc, char** argv) {
   bad_link = argc > 1 && std::strcmp(argv[1], "bad-link") == 0;
   bad_util = argc > 1 && std::strcmp(argv[1], "bad-util") == 0;
   missing_util = argc > 1 && std::strcmp(argv[1], "missing-util") == 0;
+  missing_pcie = argc > 1 && std::strcmp(argv[1], "missing-pcie") == 0;
+  denied_pcie = argc > 1 && std::strcmp(argv[1], "denied-pcie") == 0;
   MetricRequest req[]={{MetricId::kMemoryTotal},{MetricId::kMemoryFree},{MetricId::kMemoryUsedRatio},{MetricId::kPowerUsage},{MetricId::kDeviceName},{MetricId::kPcieLinkPayloadCapacity},{MetricId::kComputeUtilizationRatio}};
   MetricResult out[7]{};
   assert(Query(Device{Device::Type::kMetax,0},req,7,out)==QueryStatus::kSuccess);
@@ -71,6 +86,24 @@ int main(int argc, char** argv) {
   assert(out[4].status==MetricStatus::kNotSupported);
   assert(out[5].status==MetricStatus::kSuccess && out[5].uint64_value==31507692307ULL);
   assert(out[0].observation_time_ns==out[1].observation_time_ns);
+  MetricRequest pcie_req[]={{MetricId::kPcieTxThroughput},{MetricId::kPcieTxBandwidthRatio},
+                            {MetricId::kPcieRxThroughput},{MetricId::kPcieRxBandwidthRatio},
+                            {MetricId::kPcieRxThroughput}};
+  MetricResult pcie_out[5]{};
+  assert(Query(Device{Device::Type::kMetax,0},pcie_req,5,pcie_out)==QueryStatus::kSuccess);
+#ifdef INFINI_RT_MXSML_HAS_PCIE_THROUGHPUT
+  if (missing_pcie) { assert(pcie_out[0].status==MetricStatus::kNotSupported && pcie_out[2].status==MetricStatus::kNotSupported); return 0; }
+  if (denied_pcie) { assert(pcie_out[0].status==MetricStatus::kPermissionDenied && pcie_out[2].status==MetricStatus::kSuccess); return 0; }
+  assert(traffic_calls[0]==1 && traffic_calls[1]==1);
+  assert(pcie_out[0].status==MetricStatus::kSuccess && pcie_out[0].uint64_value==0);
+  assert(pcie_out[1].status==MetricStatus::kSuccess && pcie_out[1].double_value==0);
+  assert(pcie_out[2].status==MetricStatus::kSuccess && pcie_out[2].uint64_value==2000000);
+  assert(pcie_out[3].status==MetricStatus::kSuccess && pcie_out[3].double_value==2000000.0/31507692307ULL);
+  assert(pcie_out[2].observation_time_ns==pcie_out[4].observation_time_ns);
+  assert(pcie_out[0].hardware_sample_time_ns==0 && pcie_out[0].sampling_window_ns==0);
+#else
+  assert(pcie_out[0].status==MetricStatus::kNotSupported && pcie_out[2].status==MetricStatus::kNotSupported);
+#endif
   MetricRequest unknown{static_cast<MetricId>(32)}; MetricResult unknown_out{};
   assert(Query(Device{Device::Type::kMetax,0},&unknown,1,&unknown_out)==QueryStatus::kSuccess && unknown_out.status==MetricStatus::kNotSupported);
   std::vector<std::thread> threads;

@@ -200,6 +200,9 @@ return sizeof(A)+sizeof(B)+sizeof(C)+sizeof(D)+sizeof(E)+sizeof(F)+sizeof(G)+siz
             unset(INFINI_RT_MXSML_HAS_UTILIZATION CACHE)
             check_cxx_source_compiles("#include <MxSmlExtension.h>
 int main() { mxSmlExUtilization_t u{}; (void)u.gpu; using F=decltype(&mxSmlExDeviceGetUtilization); return sizeof(F)==0; }" INFINI_RT_MXSML_HAS_UTILIZATION)
+            unset(INFINI_RT_MXSML_HAS_PCIE_THROUGHPUT CACHE)
+            check_cxx_source_compiles("#include <MxSmlExtension.h>
+int main() { using F=decltype(&mxSmlExGetPcieThroughput); auto a=MXSMLEX_PCIE_UTIL_TX_BYTES; auto b=MXSMLEX_PCIE_UTIL_RX_BYTES; return sizeof(F)+a+b==0; }" INFINI_RT_MXSML_HAS_PCIE_THROUGHPUT)
             set(CMAKE_REQUIRED_INCLUDES "${_infinirt_saved_required_includes}")
             if(INFINI_RT_MXSML_SDK_COMPATIBLE)
                 target_sources(infinirt PRIVATE telemetry/metax.cc)
@@ -207,6 +210,9 @@ int main() { mxSmlExUtilization_t u{}; (void)u.gpu; using F=decltype(&mxSmlExDev
                 target_compile_definitions(infinirt PRIVATE INFINI_RT_HAS_MXSML=1)
                 if(INFINI_RT_MXSML_HAS_UTILIZATION)
                     target_compile_definitions(infinirt PRIVATE INFINI_RT_MXSML_HAS_UTILIZATION=1)
+                endif()
+                if(INFINI_RT_MXSML_HAS_PCIE_THROUGHPUT)
+                    target_compile_definitions(infinirt PRIVATE INFINI_RT_MXSML_HAS_PCIE_THROUGHPUT=1)
                 endif()
                 target_link_libraries(infinirt PRIVATE ${CMAKE_DL_LIBS})
                 message(STATUS "InfiniRT telemetry: MXSML adapter enabled (not hardware verified)")
