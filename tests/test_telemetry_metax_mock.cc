@@ -1,0 +1,67 @@
+#include <infini/rt/telemetry.h>
+#include <mcr/mc_runtime.h>
+#include <MxSml.h>
+#include <MxSmlExtension.h>
+#include <cassert>
+#include <cstdio>
+#include <cstring>
+#include <thread>
+#include <vector>
+using namespace infini::rt;
+using namespace infini::rt::telemetry;
+namespace {
+bool virtual_device = false, missing = false, bad_memory = false, bad_link = false; int calls = 0;
+const char* uuid = "GPU-00010203-0405-0607-0809-0a0b0c0d0e0f";
+mxSmlReturn_t Init() { return MXSML_Success; }
+unsigned Count() { return 1; }
+mxSmlReturn_t Info(unsigned, mxSmlDeviceInfo_t* p) {
+  std::snprintf(p->uuid, sizeof(p->uuid), "%s", uuid);
+  std::snprintf(p->bdfId, sizeof(p->bdfId), "0000:41:00.0");
+  p->mode = virtual_device ? MXSML_Virtualization_Mode_Vf : MXSML_Virtualization_Mode_None;
+  return MXSML_Success;
+}
+mxSmlReturn_t Pcie(unsigned, mxSmlPcieInfo_t* p) { p->speed=16.0f; p->width=bad_link ? 0 : 16; return MXSML_Success; }
+mxSmlExReturn_t ExInit() { return MXSMLEX_SUCCESS; }
+mxSmlExReturn_t ByUuid(char* s, mxSmlExDevice_t* p) { assert(std::strcmp(s, uuid) == 0); p->handle = reinterpret_cast<MxSmlExDevice*>(1); return MXSMLEX_SUCCESS; }
+mxSmlExReturn_t Uuid(mxSmlExDevice_t, char* p, unsigned n) { std::snprintf(p, n, "%s", uuid); return MXSMLEX_SUCCESS; }
+mxSmlExReturn_t Memory(mxSmlExDevice_t, mxSmlExMemory_t* p) { ++calls; p->total=bad_memory ? 0 : 1000; p->free=1000; return MXSMLEX_SUCCESS; }
+mxSmlExReturn_t Power(mxSmlExDevice_t, unsigned* p) { *p=2500; return MXSMLEX_SUCCESS; }
+}
+mcError_t mcGetDeviceCount(int* p) { *p=1; return mcSuccess; }
+mcError_t mcGetDeviceProperties(mcDeviceProp_t* p, int) { for (int i=0;i<16;++i) p->uuid.bytes[i]=static_cast<char>(i); return mcSuccess; }
+void* dlopen(const char*, int) { return missing ? nullptr : reinterpret_cast<void*>(1); }
+void* dlsym(void*, const char* s) {
+#define S(name, fn) if (std::strcmp(s, name)==0) return reinterpret_cast<void*>(&fn)
+  S("mxSmlInit", Init); S("mxSmlGetDeviceCount", Count); S("mxSmlGetDeviceInfo", Info); S("mxSmlGetPcieInfo", Pcie);
+  S("mxSmlExInit", ExInit); S("mxSmlExDeviceGetHandleByUUID", ByUuid); S("mxSmlExDeviceGetUUID", Uuid);
+  S("mxSmlExDeviceGetMemoryInfo", Memory); S("mxSmlExGetPowerUsage", Power);
+#undef S
+  return nullptr;
+}
+int main(int argc, char** argv) {
+  virtual_device = argc > 1 && std::strcmp(argv[1], "virtual") == 0;
+  missing = argc > 1 && std::strcmp(argv[1], "missing") == 0;
+  bad_memory = argc > 1 && std::strcmp(argv[1], "bad-memory") == 0;
+  bad_link = argc > 1 && std::strcmp(argv[1], "bad-link") == 0;
+  MetricRequest req[]={{MetricId::kMemoryTotal},{MetricId::kMemoryFree},{MetricId::kMemoryUsedRatio},{MetricId::kPowerUsage},{MetricId::kDeviceName},{MetricId::kPcieLinkPayloadCapacity}};
+  MetricResult out[6]{};
+  assert(Query(Device{Device::Type::kMetax,0},req,6,out)==QueryStatus::kSuccess);
+  if (missing) { assert(out[0].status==MetricStatus::kLibraryUnavailable); return 0; }
+  if (virtual_device) { assert(out[0].status==MetricStatus::kDeviceUnmappable); return 0; }
+  if (bad_memory) { assert(out[0].status==MetricStatus::kQueryFailed && out[1].status==MetricStatus::kQueryFailed); return 0; }
+  if (bad_link) { assert(out[5].status==MetricStatus::kNotSupported); return 0; }
+  assert(out[0].uint64_value==1000 && out[1].uint64_value==1000 && out[2].double_value==0 && calls==1);
+  assert(out[3].status==MetricStatus::kSuccess && out[3].double_value==2.5);
+  assert(out[4].status==MetricStatus::kNotSupported);
+  assert(out[5].status==MetricStatus::kSuccess && out[5].uint64_value==31507692307ULL);
+  assert(out[0].observation_time_ns==out[1].observation_time_ns);
+  std::vector<std::thread> threads;
+  for (int n=0; n<4; ++n) threads.emplace_back([&] {
+    for (int i=0; i<20; ++i) {
+      MetricResult local[6]{};
+      assert(Query(Device{Device::Type::kMetax,0},req,6,local)==QueryStatus::kSuccess);
+      assert(local[0].status==MetricStatus::kSuccess && local[0].uint64_value==1000);
+    }
+  });
+  for (auto& thread : threads) thread.join();
+}

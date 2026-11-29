@@ -44,7 +44,18 @@ const char* StatusName(MetricStatus s) {
 }
 int main(int argc, char** argv) {
   const int index = argc > 1 ? std::atoi(argv[1]) : 0;
-  const bool threaded = argc > 2 && std::string(argv[2]) == "--threads";
+  bool threaded = false;
+  Device::Type type = Device::Type::kNvidia;
+  std::string backend = "nvidia";
+  for (int i = 2; i < argc; ++i) {
+    const std::string arg(argv[i]);
+    if (arg == "--threads") threaded = true;
+    else if (arg == "--backend=moore") { type = Device::Type::kMoore; backend = "moore"; }
+    else if (arg == "--backend=metax") { type = Device::Type::kMetax; backend = "metax"; }
+    else if (arg == "--backend=iluvatar") { type = Device::Type::kIluvatar; backend = "iluvatar"; }
+    else if (arg == "--backend=ascend") { type = Device::Type::kAscend; backend = "ascend"; }
+    else if (arg != "--backend=nvidia") { std::cerr << "Unknown option: " << arg << '\n'; return 1; }
+  }
   std::array<MetricRequest, std::size(metrics)> requests{};
   std::array<MetricResult, std::size(metrics)> results{};
   for (std::size_t i = 0; i < requests.size(); ++i) requests[i].id = metrics[i].id;
@@ -52,14 +63,14 @@ int main(int argc, char** argv) {
   int before = -1, after = -1;
   const auto before_status = cudaGetDevice(&before);
 #endif
-  const Device device{Device::Type::kNvidia, index};
+  const Device device{type, index};
   const auto status = Query(device, requests.data(), requests.size(), results.data());
 #ifdef WITH_NVIDIA
   const auto after_status = cudaGetDevice(&after);
   std::cout << "CUDA current device before=" << before << " after=" << after << '\n';
   if (before_status != cudaSuccess || after_status != cudaSuccess || before != after) return 2;
 #endif
-  std::cout << "NVIDIA logical device " << index << " query-status=" << static_cast<int>(status) << '\n';
+  std::cout << backend << " logical device " << index << " query-status=" << static_cast<int>(status) << '\n';
   if (status != QueryStatus::kSuccess) return 1;
   for (std::size_t i = 0; i < results.size(); ++i) {
     const auto& r = results[i];

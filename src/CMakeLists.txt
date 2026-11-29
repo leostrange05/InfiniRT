@@ -66,6 +66,47 @@ if(WITH_ILUVATAR)
         CUDA_STANDARD 17
         CUDA_STANDARD_REQUIRED ON
     )
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        # api.h is the header supplied by Deep-Spark/go-ixml. Do not search for
+        # such a generic filename implicitly; users can pass this cache path.
+        find_path(INFINI_RT_IXML_INCLUDE_DIR NAMES ixml.h
+            HINTS ${CUDAToolkit_INCLUDE_DIRS})
+        if(INFINI_RT_IXML_INCLUDE_DIR)
+            include(CheckCXXSourceCompiles)
+            set(_infinirt_saved_required_includes "${CMAKE_REQUIRED_INCLUDES}")
+            set(CMAKE_REQUIRED_INCLUDES "${CUDAToolkit_INCLUDE_DIRS};${INFINI_RT_IXML_INCLUDE_DIR}")
+            unset(INFINI_RT_IXML_SDK_COMPATIBLE CACHE)
+            check_cxx_source_compiles("#include <cuda_runtime_api.h>
+#if __has_include(<ixml.h>)
+#include <ixml.h>
+#else
+#include <api.h>
+#endif
+int main() { cudaDeviceProp p{}; (void)p.uuid.bytes[0]; nvmlMemory_t m{}; (void)m.free;
+using A=decltype(&nvmlInit_v2); using B=decltype(&nvmlDeviceGetHandleByPciBusId_v2);
+using C=decltype(&nvmlDeviceGetMemoryInfo); using D=decltype(&nvmlDeviceGetUUID);
+using E=decltype(&nvmlDeviceGetName); using F=decltype(&nvmlDeviceGetPowerUsage);
+using G=decltype(&nvmlDeviceGetTemperature); using H=decltype(&nvmlDeviceGetClockInfo);
+using I=decltype(&nvmlDeviceGetCurrPcieLinkGeneration); using J=decltype(&nvmlDeviceGetCurrPcieLinkWidth);
+return sizeof(A)+sizeof(B)+sizeof(C)+sizeof(D)+sizeof(E)+sizeof(F)+sizeof(G)+sizeof(H)+sizeof(I)+sizeof(J)==0; }" INFINI_RT_IXML_SDK_COMPATIBLE)
+            set(CMAKE_REQUIRED_INCLUDES "${_infinirt_saved_required_includes}")
+            if(INFINI_RT_IXML_SDK_COMPATIBLE)
+                target_sources(infinirt PRIVATE telemetry/iluvatar.cc)
+                target_include_directories(infinirt PRIVATE "${INFINI_RT_IXML_INCLUDE_DIR}")
+                target_compile_definitions(infinirt PRIVATE INFINI_RT_HAS_IXML=1)
+                if(INFINI_RT_IXML_WHOLE_DEVICE_CONFIRMED)
+                    target_compile_definitions(infinirt PRIVATE INFINI_RT_IXML_WHOLE_DEVICE_CONFIRMED=1)
+                endif()
+                target_link_libraries(infinirt PRIVATE ${CMAKE_DL_LIBS})
+                message(STATUS "InfiniRT telemetry: IXML adapter enabled (not hardware verified)")
+                if(NOT INFINI_RT_IXML_WHOLE_DEVICE_CONFIRMED)
+                    message(STATUS "InfiniRT telemetry: IXML queries fail closed until whole-device scope is confirmed")
+                endif()
+            else()
+                message(STATUS "InfiniRT telemetry: IXML/CoreX declarations incomplete")
+            endif()
+        endif()
+    endif()
 endif()
 
 if(WITH_HYGON)
@@ -119,6 +160,35 @@ if(WITH_METAX)
     _infinirt_use_backend_runtime(
         "${MACA_PATH}/include"
         "${MACA_RUNTIME_LIB}")
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        find_path(INFINI_RT_MXSML_INCLUDE_DIR MxSml.h HINTS "${MACA_PATH}/include" "/opt/mxdriver/include")
+        find_path(INFINI_RT_MXSML_EX_INCLUDE_DIR MxSmlExtension.h HINTS "${MACA_PATH}/include" "/opt/mxdriver/include")
+        if(INFINI_RT_MXSML_INCLUDE_DIR AND INFINI_RT_MXSML_EX_INCLUDE_DIR)
+            include(CheckCXXSourceCompiles)
+            set(_infinirt_saved_required_includes "${CMAKE_REQUIRED_INCLUDES}")
+            set(CMAKE_REQUIRED_INCLUDES "${MACA_PATH}/include;${INFINI_RT_MXSML_INCLUDE_DIR};${INFINI_RT_MXSML_EX_INCLUDE_DIR}")
+            unset(INFINI_RT_MXSML_SDK_COMPATIBLE CACHE)
+            check_cxx_source_compiles("#include <mcr/mc_runtime.h>
+#include <MxSml.h>
+#include <MxSmlExtension.h>
+int main() { mcDeviceProp_t p{}; (void)p.uuid.bytes[0]; mxSmlDeviceInfo_t info{}; (void)info.mode; mxSmlExMemory_t mem{}; (void)mem.free;
+using A=decltype(&mcGetDeviceProperties); using B=decltype(&mxSmlInit); using C=decltype(&mxSmlGetDeviceCount); using D=decltype(&mxSmlGetDeviceInfo); using P=decltype(&mxSmlGetPcieInfo);
+using E=decltype(&mxSmlExInit); using F=decltype(&mxSmlExDeviceGetHandleByUUID); using G=decltype(&mxSmlExDeviceGetUUID); using H=decltype(&mxSmlExDeviceGetMemoryInfo);
+using I=decltype(&mxSmlExDeviceGetName); using J=decltype(&mxSmlExGetPowerUsage); using K=decltype(&mxSmlExDeviceGetTemperature);
+using L=decltype(&mxSmlExDeviceGetClockInfo);
+return sizeof(A)+sizeof(B)+sizeof(C)+sizeof(D)+sizeof(E)+sizeof(F)+sizeof(G)+sizeof(H)+sizeof(I)+sizeof(J)+sizeof(K)+sizeof(L)+sizeof(P)==0; }" INFINI_RT_MXSML_SDK_COMPATIBLE)
+            set(CMAKE_REQUIRED_INCLUDES "${_infinirt_saved_required_includes}")
+            if(INFINI_RT_MXSML_SDK_COMPATIBLE)
+                target_sources(infinirt PRIVATE telemetry/metax.cc)
+                target_include_directories(infinirt PRIVATE "${INFINI_RT_MXSML_INCLUDE_DIR}" "${INFINI_RT_MXSML_EX_INCLUDE_DIR}")
+                target_compile_definitions(infinirt PRIVATE INFINI_RT_HAS_MXSML=1)
+                target_link_libraries(infinirt PRIVATE ${CMAKE_DL_LIBS})
+                message(STATUS "InfiniRT telemetry: MXSML adapter enabled (not hardware verified)")
+            else()
+                message(STATUS "InfiniRT telemetry: MACA/MXSML declarations incomplete")
+            endif()
+        endif()
+    endif()
 endif()
 
 if(WITH_MARS)
@@ -133,6 +203,40 @@ if(WITH_MOORE)
     _infinirt_use_backend_runtime(
         "${MUSA_ROOT}/include"
         "${MUSA_LIB};${MUSART_LIB}")
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        find_path(INFINI_RT_MTML_INCLUDE_DIR NAMES mtml.h mtml_2.2.0.h
+            HINTS "${MUSA_ROOT}/include" "${MUSA_ROOT}/include/mtml")
+        if(INFINI_RT_MTML_INCLUDE_DIR)
+            include(CheckCXXSourceCompiles)
+            set(_infinirt_saved_required_includes "${CMAKE_REQUIRED_INCLUDES}")
+            set(CMAKE_REQUIRED_INCLUDES "${MUSA_ROOT}/include;${INFINI_RT_MTML_INCLUDE_DIR}")
+            unset(INFINI_RT_MTML_SDK_COMPATIBLE CACHE)
+            check_cxx_source_compiles("#include <musa_runtime.h>
+#if __has_include(<mtml.h>)
+#include <mtml.h>
+#else
+#include <mtml_2.2.0.h>
+#endif
+int main() { musaUuid_t u{}; (void)u.bytes[0]; MtmlPciInfo p{}; (void)p.pciCurGen;
+using A=decltype(&musaDeviceGetUuid); using B=decltype(&musaDeviceGetPCIBusId); using C=decltype(&mtmlLibraryInit);
+using D=decltype(&mtmlLibraryInitDeviceByUuid); using E=decltype(&mtmlDeviceGetUUID); using F=decltype(&mtmlDeviceGetPciInfo);
+using G=decltype(&mtmlDeviceGetName); using H=decltype(&mtmlDeviceGetPowerUsage); using I=decltype(&mtmlDeviceInitGpu);
+using J=decltype(&mtmlGpuGetTemperature); using K=decltype(&mtmlGpuGetClock); using L=decltype(&mtmlDeviceInitMemory);
+using M=decltype(&mtmlMemoryGetTotal); using N=decltype(&mtmlMemoryGetUsed); using O=decltype(&mtmlMemoryGetClock);
+using P=decltype(&mtmlDeviceCountActiveVirtDevices); using Q=decltype(&mtmlDeviceGetMpcMode);
+return sizeof(A)+sizeof(B)+sizeof(C)+sizeof(D)+sizeof(E)+sizeof(F)+sizeof(G)+sizeof(H)+sizeof(I)+sizeof(J)+sizeof(K)+sizeof(L)+sizeof(M)+sizeof(N)+sizeof(O)+sizeof(P)+sizeof(Q)==0; }" INFINI_RT_MTML_SDK_COMPATIBLE)
+            set(CMAKE_REQUIRED_INCLUDES "${_infinirt_saved_required_includes}")
+            if(INFINI_RT_MTML_SDK_COMPATIBLE)
+                target_sources(infinirt PRIVATE telemetry/moore.cc)
+                target_include_directories(infinirt PRIVATE "${INFINI_RT_MTML_INCLUDE_DIR}")
+                target_compile_definitions(infinirt PRIVATE INFINI_RT_HAS_MTML=1)
+                target_link_libraries(infinirt PRIVATE ${CMAKE_DL_LIBS})
+                message(STATUS "InfiniRT telemetry: MTML adapter enabled (not hardware verified)")
+            else()
+                message(STATUS "InfiniRT telemetry: MTML or MUSA declarations incomplete")
+            endif()
+        endif()
+    endif()
 endif()
 
 if(WITH_CAMBRICON)

@@ -48,6 +48,77 @@ endfunction()
 
 add_infini_rt_test(test_smoke test_smoke.cc)
 add_infini_rt_test(test_telemetry test_telemetry.cc)
+find_package(Threads REQUIRED)
+if(_gpu_backend_count EQUAL 0)
+  add_executable(test_telemetry_vendor_unavailable test_telemetry_vendor_unavailable.cc
+    ${PROJECT_SOURCE_DIR}/src/telemetry.cc)
+  target_include_directories(test_telemetry_vendor_unavailable PRIVATE
+    ${PROJECT_SOURCE_DIR}/tests ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/generated/include)
+  target_compile_definitions(test_telemetry_vendor_unavailable PRIVATE WITH_MOORE=1 WITH_METAX=1 WITH_ILUVATAR=1)
+  target_compile_features(test_telemetry_vendor_unavailable PRIVATE cxx_std_17)
+  add_test(NAME test_telemetry_vendor_unavailable COMMAND test_telemetry_vendor_unavailable)
+endif()
+if(WITH_MOORE AND INFINI_RT_MTML_SDK_COMPATIBLE)
+    add_executable(test_telemetry_moore_mock test_telemetry_moore_mock.cc
+        ${PROJECT_SOURCE_DIR}/src/telemetry.cc ${PROJECT_SOURCE_DIR}/src/telemetry/moore.cc)
+    target_include_directories(test_telemetry_moore_mock BEFORE PRIVATE
+        ${PROJECT_SOURCE_DIR}/tests/telemetry_moore_mock ${INFINI_RT_MTML_INCLUDE_DIR}
+        ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/generated/include)
+    target_compile_definitions(test_telemetry_moore_mock PRIVATE WITH_MOORE=1 INFINI_RT_HAS_MTML=1)
+    target_link_libraries(test_telemetry_moore_mock PRIVATE Threads::Threads)
+    target_compile_features(test_telemetry_moore_mock PRIVATE cxx_std_17)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(test_telemetry_moore_mock PRIVATE -UNDEBUG)
+    endif()
+    add_test(NAME test_telemetry_moore_mock COMMAND test_telemetry_moore_mock)
+    add_test(NAME test_telemetry_moore_uuid_mismatch COMMAND test_telemetry_moore_mock mismatch)
+    add_test(NAME test_telemetry_moore_missing_library COMMAND test_telemetry_moore_mock missing)
+    add_test(NAME test_telemetry_moore_virtual COMMAND test_telemetry_moore_mock virtual)
+    add_test(NAME test_telemetry_moore_mpc COMMAND test_telemetry_moore_mock mpc)
+    add_test(NAME test_telemetry_moore_mpc_unknown COMMAND test_telemetry_moore_mock mpc-unknown)
+    add_test(NAME test_telemetry_moore_bad_memory COMMAND test_telemetry_moore_mock bad-memory)
+    add_test(NAME test_telemetry_moore_bad_link COMMAND test_telemetry_moore_mock bad-link)
+endif()
+if(WITH_METAX AND INFINI_RT_MXSML_SDK_COMPATIBLE)
+    add_executable(test_telemetry_metax_mock test_telemetry_metax_mock.cc
+        ${PROJECT_SOURCE_DIR}/src/telemetry.cc ${PROJECT_SOURCE_DIR}/src/telemetry/metax.cc)
+    target_include_directories(test_telemetry_metax_mock BEFORE PRIVATE
+        ${PROJECT_SOURCE_DIR}/tests/telemetry_metax_mock ${PROJECT_SOURCE_DIR}/tests/telemetry_moore_mock
+        ${INFINI_RT_MXSML_INCLUDE_DIR} ${INFINI_RT_MXSML_EX_INCLUDE_DIR}
+        ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/generated/include)
+    target_compile_definitions(test_telemetry_metax_mock PRIVATE WITH_METAX=1 INFINI_RT_HAS_MXSML=1)
+    target_link_libraries(test_telemetry_metax_mock PRIVATE Threads::Threads)
+    target_compile_options(test_telemetry_metax_mock PRIVATE -UNDEBUG)
+    add_test(NAME test_telemetry_metax_mock COMMAND test_telemetry_metax_mock)
+    add_test(NAME test_telemetry_metax_virtual COMMAND test_telemetry_metax_mock virtual)
+    add_test(NAME test_telemetry_metax_missing_library COMMAND test_telemetry_metax_mock missing)
+    add_test(NAME test_telemetry_metax_bad_memory COMMAND test_telemetry_metax_mock bad-memory)
+    add_test(NAME test_telemetry_metax_bad_link COMMAND test_telemetry_metax_mock bad-link)
+endif()
+if(WITH_ILUVATAR AND INFINI_RT_IXML_SDK_COMPATIBLE)
+    add_executable(test_telemetry_iluvatar_mock test_telemetry_iluvatar_mock.cc
+        ${PROJECT_SOURCE_DIR}/src/telemetry.cc ${PROJECT_SOURCE_DIR}/src/telemetry/iluvatar.cc)
+    target_include_directories(test_telemetry_iluvatar_mock BEFORE PRIVATE
+        ${PROJECT_SOURCE_DIR}/tests/telemetry_mock ${INFINI_RT_IXML_INCLUDE_DIR}
+        ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/generated/include)
+    target_compile_definitions(test_telemetry_iluvatar_mock PRIVATE WITH_ILUVATAR=1 INFINI_RT_HAS_IXML=1 INFINI_RT_IXML_WHOLE_DEVICE_CONFIRMED=1)
+    target_link_libraries(test_telemetry_iluvatar_mock PRIVATE Threads::Threads)
+    target_compile_options(test_telemetry_iluvatar_mock PRIVATE -UNDEBUG)
+    add_test(NAME test_telemetry_iluvatar_mock COMMAND test_telemetry_iluvatar_mock)
+    add_test(NAME test_telemetry_iluvatar_uuid_mismatch COMMAND test_telemetry_iluvatar_mock mismatch)
+    add_test(NAME test_telemetry_iluvatar_missing_library COMMAND test_telemetry_iluvatar_mock missing)
+    add_test(NAME test_telemetry_iluvatar_bad_memory COMMAND test_telemetry_iluvatar_mock bad-memory)
+    add_test(NAME test_telemetry_iluvatar_bad_link COMMAND test_telemetry_iluvatar_mock bad-link)
+    add_executable(test_telemetry_iluvatar_scope test_telemetry_iluvatar_mock.cc
+        ${PROJECT_SOURCE_DIR}/src/telemetry.cc ${PROJECT_SOURCE_DIR}/src/telemetry/iluvatar.cc)
+    target_include_directories(test_telemetry_iluvatar_scope BEFORE PRIVATE
+        ${PROJECT_SOURCE_DIR}/tests/telemetry_mock ${INFINI_RT_IXML_INCLUDE_DIR}
+        ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/generated/include)
+    target_compile_definitions(test_telemetry_iluvatar_scope PRIVATE WITH_ILUVATAR=1 INFINI_RT_HAS_IXML=1)
+    target_link_libraries(test_telemetry_iluvatar_scope PRIVATE Threads::Threads)
+    target_compile_options(test_telemetry_iluvatar_scope PRIVATE -UNDEBUG)
+    add_test(NAME test_telemetry_iluvatar_scope COMMAND test_telemetry_iluvatar_scope)
+endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # The old-library fixture shadows libinfinirt via LD_LIBRARY_PATH. This
     # regression test verifies the test runner still loads the build's library.
@@ -79,7 +150,6 @@ target_include_directories(test_telemetry_mock PRIVATE
 target_compile_definitions(test_telemetry_mock PRIVATE
     WITH_NVIDIA=1 INFINI_RT_HAS_NVML=1)
 target_compile_features(test_telemetry_mock PRIVATE cxx_std_17)
-find_package(Threads REQUIRED)
 target_link_libraries(test_telemetry_mock PRIVATE Threads::Threads)
 add_test(NAME test_telemetry_mock COMMAND test_telemetry_mock)
 add_test(NAME test_telemetry_missing_library COMMAND test_telemetry_mock missing)
@@ -161,6 +231,9 @@ if(WITH_NVIDIA)
 endif()
 
 if(WITH_ILUVATAR)
+    add_infini_rt_test(test_telemetry_iluvatar_current_device test_telemetry_current_device.cc)
+    target_compile_definitions(test_telemetry_iluvatar_current_device PRIVATE INFINI_RT_TELEMETRY_DEVICE_TYPE=infini::rt::Device::Type::kIluvatar)
+    set_tests_properties(test_telemetry_iluvatar_current_device PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP:")
     set(INFINI_RT_TEST_HAS_RUNTIME_BACKEND ON)
     add_infini_rt_backend_runtime_test(
         ILUVATAR infini::rt::Device::Type::kIluvatar
@@ -191,6 +264,9 @@ if(WITH_THEAD)
 endif()
 
 if(WITH_METAX)
+    add_infini_rt_test(test_telemetry_metax_current_device test_telemetry_current_device.cc)
+    target_compile_definitions(test_telemetry_metax_current_device PRIVATE INFINI_RT_TELEMETRY_DEVICE_TYPE=infini::rt::Device::Type::kMetax)
+    set_tests_properties(test_telemetry_metax_current_device PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP:")
     set(INFINI_RT_TEST_HAS_RUNTIME_BACKEND ON)
     add_infini_rt_backend_runtime_test(
         METAX infini::rt::Device::Type::kMetax
@@ -211,6 +287,9 @@ if(WITH_MARS)
 endif()
 
 if(WITH_MOORE)
+    add_infini_rt_test(test_telemetry_moore_current_device test_telemetry_current_device.cc)
+    target_compile_definitions(test_telemetry_moore_current_device PRIVATE INFINI_RT_TELEMETRY_DEVICE_TYPE=infini::rt::Device::Type::kMoore)
+    set_tests_properties(test_telemetry_moore_current_device PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP:")
     set(INFINI_RT_TEST_HAS_RUNTIME_BACKEND ON)
     add_infini_rt_backend_runtime_test(
         MOORE infini::rt::Device::Type::kMoore

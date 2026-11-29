@@ -30,8 +30,8 @@ arguments return `kInvalidArgument`, a negative index, an invalid type, an
 invalid CPU index, or, for a non-empty NVIDIA query, a CUDA ordinal outside the
 visible device count returns `kInvalidDevice`; CUDA-wide failures return `kError`.
 An unavailable, disabled,
-or unimplemented backend is reported per metric. Non-NVIDIA positive device
-indices are not validated until their adapters are implemented.
+or unimplemented backend is reported per metric. Implemented adapters validate
+positive indices when they run; a build without an adapter cannot do so.
 
 Per-metric statuses are `kSuccess`, `kNotSupported`, `kBackendNotEnabled`,
 `kLibraryUnavailable`, `kNotImplemented`, `kPermissionDenied`, `kQueryFailed`
@@ -78,8 +78,11 @@ independent `nvidia-smi -q` link-state comparison.
 CPU telemetry is unsupported. An initial Ascend DCMI adapter for power and
 chip temperature is written but has not been built against the target SDK or
 tested on 310P; see [Ascend investigation](telemetry-ascend-probe.md).
-Other Ascend metrics and Cambricon, MetaX, Moore, Iluvatar, Hygon, T-Head and
-Mars adapters are unimplemented. An enabled unimplemented backend returns
+Other Ascend metrics and Cambricon, Hygon, T-Head and Mars adapters are
+unimplemented. Preliminary MTML, MXSML and IXML adapters are present, but have
+not been built against their full vendor runtime SDKs or tested on hardware.
+Their exact per-metric status, mapping limitations, and lab procedures are in
+[three-vendor validation](telemetry-three-vendor-validation.md). An enabled unimplemented backend returns
 `kNotImplemented`; a disabled backend returns
 `kBackendNotEnabled`.
 

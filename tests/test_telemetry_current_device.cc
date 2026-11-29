@@ -6,10 +6,13 @@
 namespace rt = infini::rt;
 namespace runtime = infini::rt::runtime;
 namespace telemetry = infini::rt::telemetry;
+#ifndef INFINI_RT_TELEMETRY_DEVICE_TYPE
+#define INFINI_RT_TELEMETRY_DEVICE_TYPE rt::Device::Type::kNvidia
+#endif
 
 int main() {
   const auto previous_type = rt::runtime_device_type();
-  rt::set_runtime_device_type(rt::Device::Type::kNvidia);
+  rt::set_runtime_device_type(INFINI_RT_TELEMETRY_DEVICE_TYPE);
   struct Restore {
     rt::Device::Type type;
     int index = 0;
@@ -22,7 +25,7 @@ int main() {
 
   int count = 0;
   if (runtime::GetDeviceCount(&count) != runtime::kSuccess || count < 2) {
-    std::puts("SKIP: two accessible NVIDIA devices are required");
+    std::puts("SKIP: two accessible devices are required");
     return 0;
   }
   if (runtime::GetDevice(&restore.index) != runtime::kSuccess) {
@@ -36,7 +39,7 @@ int main() {
   }
   const telemetry::MetricRequest request{telemetry::MetricId::kDeviceName};
   telemetry::MetricResult result{};
-  const auto status = telemetry::Query(rt::Device{rt::Device::Type::kNvidia, 0},
+  const auto status = telemetry::Query(rt::Device{INFINI_RT_TELEMETRY_DEVICE_TYPE, 0},
                                        &request, 1, &result);
   int current = -1;
   if (runtime::GetDevice(&current) != runtime::kSuccess || current != 1 ||
@@ -46,7 +49,7 @@ int main() {
   }
   if (result.status == telemetry::MetricStatus::kLibraryUnavailable ||
       result.status == telemetry::MetricStatus::kDeviceUnmappable) {
-    std::puts("SKIP: NVIDIA telemetry library or device mapping unavailable");
+    std::puts("SKIP: telemetry library or device mapping unavailable");
     return 0;
   }
   if (result.status != telemetry::MetricStatus::kSuccess) {

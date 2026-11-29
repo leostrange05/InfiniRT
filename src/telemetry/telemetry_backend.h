@@ -4,5 +4,8 @@
 namespace infini::rt::telemetry::detail {
 QueryStatus QueryNvidia(const Device&, const MetricRequest*, std::size_t, MetricResult*);
 QueryStatus QueryAscend(const Device&, const MetricRequest*, std::size_t, MetricResult*);
+QueryStatus QueryMoore(const Device&, const MetricRequest*, std::size_t, MetricResult*);
+QueryStatus QueryIluvatar(const Device&, const MetricRequest*, std::size_t, MetricResult*);
+QueryStatus QueryMetax(const Device&, const MetricRequest*, std::size_t, MetricResult*);
 }
 #endif

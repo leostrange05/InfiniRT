@@ -45,6 +45,7 @@ option(INFINI_RT_BUILD_TESTING "Build InfiniRT tests" OFF)
 option(INFINI_RT_BUILD_PERFORMANCE_TESTING "Build InfiniRT performance tests" OFF)
 option(INFINI_RT_BUILD_DOCS "Build InfiniRT documentation" OFF)
 option(INFINI_RT_ENABLE_NVML "Build NVIDIA telemetry when NVML headers are available" ON)
+option(INFINI_RT_IXML_WHOLE_DEVICE_CONFIRMED "Enable IXML values only in an independently verified whole-device environment" OFF)
 option(INFINI_RT_BUILD_TELEMETRY_EXAMPLE "Build the telemetry query example" OFF)
 option(INFINI_RT_BUILD_TELEMETRY_EXPERIMENTS "Build opt-in telemetry experiments" OFF)
 

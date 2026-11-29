@@ -70,6 +70,17 @@ bool Deferred(MetricId id) {
     default: return false;
   }
 }
+bool VendorCandidate(Device::Type type, MetricId id) {
+  switch (id) {
+    case MetricId::kDeviceName: case MetricId::kDeviceUuid: case MetricId::kPciBusId:
+    case MetricId::kMemoryTotal: case MetricId::kMemoryFree: case MetricId::kMemoryUsedRatio:
+    case MetricId::kCoreClock: case MetricId::kMemoryClock: case MetricId::kPowerUsage:
+    case MetricId::kChipTemperature: case MetricId::kPcieLinkGeneration:
+    case MetricId::kPcieLinkWidth: case MetricId::kPcieLinkPayloadCapacity:
+      return type == Device::Type::kMoore || type == Device::Type::kMetax || type == Device::Type::kIluvatar;
+    default: return false;
+  }
+}
 }  // namespace
 
 QueryStatus Query(const Device& device, const MetricRequest* requests,
@@ -120,6 +131,42 @@ QueryStatus Query(const Device& device, const MetricRequest* requests,
 #endif
   }
 #endif
+  if (device.type() == Device::Type::kMoore) {
+    for (std::size_t i = 0; i < count; ++i)
+      if (Known(requests[i].id)) results[i].status = MetricStatus::kNotImplemented;
+#ifdef INFINI_RT_HAS_MTML
+    return detail::QueryMoore(device, requests, count, results);
+#else
+    for (std::size_t i = 0; i < count; ++i)
+      if (VendorCandidate(device.type(), requests[i].id))
+        results[i].status = MetricStatus::kLibraryUnavailable;
+    return QueryStatus::kSuccess;
+#endif
+  }
+  if (device.type() == Device::Type::kIluvatar) {
+    for (std::size_t i = 0; i < count; ++i)
+      if (Known(requests[i].id)) results[i].status = MetricStatus::kNotImplemented;
+#ifdef INFINI_RT_HAS_IXML
+    return detail::QueryIluvatar(device, requests, count, results);
+#else
+    for (std::size_t i = 0; i < count; ++i)
+      if (VendorCandidate(device.type(), requests[i].id))
+        results[i].status = MetricStatus::kLibraryUnavailable;
+    return QueryStatus::kSuccess;
+#endif
+  }
+  if (device.type() == Device::Type::kMetax) {
+    for (std::size_t i = 0; i < count; ++i)
+      if (Known(requests[i].id)) results[i].status = MetricStatus::kNotImplemented;
+#ifdef INFINI_RT_HAS_MXSML
+    return detail::QueryMetax(device, requests, count, results);
+#else
+    for (std::size_t i = 0; i < count; ++i)
+      if (VendorCandidate(device.type(), requests[i].id))
+        results[i].status = MetricStatus::kLibraryUnavailable;
+    return QueryStatus::kSuccess;
+#endif
+  }
   if (device.type() == Device::Type::kNvidia) {
 #ifdef WITH_NVIDIA
     int device_count = 0;

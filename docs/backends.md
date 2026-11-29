@@ -69,7 +69,10 @@ bandwidth ratios have since been implemented using NVML but require a fresh
 Linux build and A100 validation; MIG and other NVIDIA devices and driver versions remain
 unverified. CPU telemetry is unsupported. An initial Ascend DCMI power and
 temperature adapter is written but not yet built against the target SDK or
-tested on 310P; other vendor telemetry adapters are not implemented. Runtime
+tested on 310P. Preliminary Moore Threads, MetaX and Iluvatar adapters exist;
+their SDK and hardware compatibility is unverified. See the
+[metric and verification matrix](api/telemetry-three-vendor-validation.md).
+Other vendor telemetry adapters are not implemented. Runtime
 support in the table above does not imply telemetry
 support. See [validation details](api/telemetry-validation.md#recorded-validation).
 Current PCIe generation, width and a Gen1–5 theoretical capacity were later
