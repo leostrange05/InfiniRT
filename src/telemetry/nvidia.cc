@@ -1,11 +1,11 @@
 #include "telemetry_backend.h"
+#include "common.h"
+#include "pcie_capacity.h"
 
 #include <cuda_runtime_api.h>
 #include <nvml.h>
-#include <dlfcn.h>
 
 #include <array>
-#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -13,10 +13,6 @@
 
 namespace infini::rt::telemetry::detail {
 namespace {
-std::uint64_t Now() {
-  return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-      std::chrono::system_clock::now().time_since_epoch()).count());
-}
 MetricStatus Status(nvmlReturn_t result) {
   switch (result) {
     case NVML_SUCCESS: return MetricStatus::kSuccess;
@@ -28,9 +24,6 @@ MetricStatus Status(nvmlReturn_t result) {
   }
 }
 
-template <typename T> T Symbol(void* library, const char* name) {
-  return reinterpret_cast<T>(dlsym(library, name));
-}
 
 struct Mapping {
   MetricStatus status;
@@ -232,19 +225,20 @@ class Batch {
         Set(id, NVML_ERROR_UNKNOWN, time);
         results_[static_cast<unsigned>(id)].backend_error = 0; return;
       }
-      // PCIe 1-5 NRZ line rate after encoding, per direction. Gen 6+ FLIT/FEC
-      // semantics are deliberately excluded. Protocol overhead is not deducted.
-      constexpr std::uint64_t rates[] = {0, 2500000000ULL, 5000000000ULL,
-          8000000000ULL, 16000000000ULL, 32000000000ULL};
-      if (gen.uint64_value >= sizeof(rates) / sizeof(rates[0])) {
+      // Keep NVML's existing distinction between invalid values and a newer
+      // unsupported generation while sharing the encoding calculation.
+      if (gen.uint64_value > 5) {
         Set(id, NVML_ERROR_NOT_SUPPORTED, time);
         results_[static_cast<unsigned>(id)].backend_error = 0; return;
       }
-      const auto rate = rates[gen.uint64_value];
-      const auto num = gen.uint64_value <= 2 ? 8ULL : 128ULL;
-      const auto den = gen.uint64_value <= 2 ? 10ULL : 130ULL;
+      std::uint64_t capacity = 0;
+      if (!PcieCapacity(static_cast<unsigned>(gen.uint64_value),
+                        static_cast<unsigned>(width.uint64_value), &capacity)) {
+        Set(id, NVML_ERROR_UNKNOWN, time);
+        results_[static_cast<unsigned>(id)].backend_error = 0; return;
+      }
       Set(id, NVML_SUCCESS, time);
-      Uint(id, rate * num * width.uint64_value / (den * 8)); return;
+      Uint(id, capacity); return;
     }
     if (id == MetricId::kMemoryTotal || id == MetricId::kMemoryFree || id == MetricId::kMemoryUsedRatio) {
       nvmlMemory_t mem{};
@@ -252,9 +246,13 @@ class Batch {
       auto t = Now();
       for (auto key : {MetricId::kMemoryTotal, MetricId::kMemoryFree, MetricId::kMemoryUsedRatio}) Set(key, s, t);
       Uint(MetricId::kMemoryTotal, mem.total); Uint(MetricId::kMemoryFree, mem.free);
-      if (s == NVML_SUCCESS && (mem.total == 0 || mem.free > mem.total))
-        results_[static_cast<unsigned>(MetricId::kMemoryUsedRatio)].status = MetricStatus::kQueryFailed;
-      else Double(MetricId::kMemoryUsedRatio, mem.total ? double(mem.total - mem.free) / double(mem.total) : 0.0);
+      if (s == NVML_SUCCESS && (mem.total == 0 || mem.free > mem.total)) {
+        for (auto key : {MetricId::kMemoryTotal, MetricId::kMemoryFree, MetricId::kMemoryUsedRatio}) {
+          auto& result = results_[static_cast<unsigned>(key)];
+          result.status = MetricStatus::kQueryFailed;
+          result.type = ValueType::kNone;
+        }
+      } else Double(MetricId::kMemoryUsedRatio, mem.total ? double(mem.total - mem.free) / double(mem.total) : 0.0);
       return;
     }
     if (id == MetricId::kComputeActiveRatio || id == MetricId::kMemoryActiveRatio ||
@@ -264,18 +262,18 @@ class Batch {
       auto t = Now();
       Set(MetricId::kComputeActiveRatio, s, t); Set(MetricId::kMemoryActiveRatio, s, t);
       Set(MetricId::kComputeUtilizationRatio, s, t); Set(MetricId::kMemoryUtilizationRatio, s, t);
-      if (s == NVML_SUCCESS && util.gpu > 100) {
+      if (s == NVML_SUCCESS && !ValidPercent(util.gpu)) {
         results_[static_cast<unsigned>(MetricId::kComputeActiveRatio)].status = MetricStatus::kQueryFailed;
         results_[static_cast<unsigned>(MetricId::kComputeUtilizationRatio)].status = MetricStatus::kQueryFailed;
       }
-      if (s == NVML_SUCCESS && util.memory > 100) {
+      if (s == NVML_SUCCESS && !ValidPercent(util.memory)) {
         results_[static_cast<unsigned>(MetricId::kMemoryActiveRatio)].status = MetricStatus::kQueryFailed;
         results_[static_cast<unsigned>(MetricId::kMemoryUtilizationRatio)].status = MetricStatus::kQueryFailed;
       }
-      Double(MetricId::kComputeActiveRatio, util.gpu / 100.0);
-      Double(MetricId::kComputeUtilizationRatio, util.gpu / 100.0);
-      Double(MetricId::kMemoryActiveRatio, util.memory / 100.0);
-      Double(MetricId::kMemoryUtilizationRatio, util.memory / 100.0); return;
+      Double(MetricId::kComputeActiveRatio, PercentRatio(util.gpu));
+      Double(MetricId::kComputeUtilizationRatio, PercentRatio(util.gpu));
+      Double(MetricId::kMemoryActiveRatio, PercentRatio(util.memory));
+      Double(MetricId::kMemoryUtilizationRatio, PercentRatio(util.memory)); return;
     }
     if (id == MetricId::kDeviceName || id == MetricId::kDeviceUuid) {
       char text[128]{};
@@ -308,8 +306,7 @@ class Batch {
   nvmlDevice_t device_;
   const char* bus_;
   std::uint64_t bus_observation_time_ns_;
-  static constexpr std::size_t kCacheSize =
-      static_cast<std::size_t>(MetricId::kMemoryUtilizationRatio) + 1;
+  static constexpr std::size_t kCacheSize = kMetricCacheSize;
   std::array<bool, kCacheSize> done_{};
   std::array<MetricResult, kCacheSize> results_{};
 };

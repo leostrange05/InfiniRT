@@ -24,6 +24,7 @@ bool pcie_missing = false;
 bool pcie_permission = false;
 bool pcie_zero = false;
 bool bad_utilization = false;
+bool bad_memory = false;
 unsigned int link_generation = 4;
 unsigned int link_width = 16;
 std::atomic<int> memory_calls{0}, utilization_calls{0}, name_calls{0}, init_calls{0};
@@ -55,7 +56,7 @@ nvmlReturn_t nvmlDeviceGetMigMode(nvmlDevice_t, unsigned int* current, unsigned 
   *current = mig_enabled ? 1 : 0; *pending = *current; return NVML_SUCCESS;
 }
 nvmlReturn_t nvmlDeviceGetName(nvmlDevice_t, char* out, unsigned int n) { ++name_calls; std::snprintf(out, n, "fake GPU"); return NVML_SUCCESS; }
-nvmlReturn_t nvmlDeviceGetMemoryInfo(nvmlDevice_t, nvmlMemory_t* m) { ++memory_calls; *m = {1000, 1000, 0}; return NVML_SUCCESS; }
+nvmlReturn_t nvmlDeviceGetMemoryInfo(nvmlDevice_t, nvmlMemory_t* m) { ++memory_calls; *m = {1000, bad_memory ? 1001ULL : 1000ULL, 0}; return NVML_SUCCESS; }
 nvmlReturn_t nvmlDeviceGetUtilizationRates(nvmlDevice_t, nvmlUtilization_t* u) { ++utilization_calls; *u = {bad_utilization ? 101u : 0u, 75}; return NVML_SUCCESS; }
 nvmlReturn_t nvmlDeviceGetClockInfo(nvmlDevice_t, nvmlClockType_t, unsigned int*) { return NVML_ERROR_NO_PERMISSION; }
 nvmlReturn_t nvmlDeviceGetCurrPcieLinkGeneration(nvmlDevice_t, unsigned int* value) {
@@ -109,6 +110,7 @@ int main(int argc, char** argv) {
   pcie_permission = mode == "pcie-permission";
   pcie_zero = mode == "pcie-zero";
   bad_utilization = mode == "bad-util";
+  bad_memory = mode == "bad-memory";
   if (mode == "link-gen1") link_generation = 1;
   if (mode == "link-gen2") link_generation = 2;
   if (mode == "link-gen3") link_generation = 3;
@@ -169,6 +171,12 @@ int main(int argc, char** argv) {
     return t.ExitCode();
   }
   t.Expect(init_calls == 1 && memory_calls == 1 && utilization_calls == 1 && name_calls == 0, "batch call reuse");
+  if (bad_memory) {
+    t.Expect(out[0].status == MetricStatus::kQueryFailed && out[1].status == MetricStatus::kQueryFailed &&
+             out[2].status == MetricStatus::kQueryFailed && out[3].status == MetricStatus::kSuccess,
+             "invalid memory values fail independently of other metrics");
+    return t.ExitCode();
+  }
   if (bad_utilization) {
     t.Expect(out[3].status == MetricStatus::kQueryFailed && out[12].status == MetricStatus::kQueryFailed,
              "invalid compute utilization");

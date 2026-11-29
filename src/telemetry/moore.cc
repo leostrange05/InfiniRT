@@ -1,4 +1,6 @@
 #include "telemetry_backend.h"
+#include "common.h"
+#include "capabilities.h"
 #include "pcie_capacity.h"
 
 #include <musa_runtime.h>
@@ -7,10 +9,8 @@
 #else
 #include <mtml_2.2.0.h>
 #endif
-#include <dlfcn.h>
 
 #include <array>
-#include <chrono>
 #include <cstdio>
 #include <map>
 #include <memory>
@@ -19,18 +19,11 @@
 
 namespace infini::rt::telemetry::detail {
 namespace {
-std::uint64_t Now() {
-  return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-      std::chrono::system_clock::now().time_since_epoch()).count());
-}
 MetricStatus Status(MtmlReturn rc) {
   if (rc == MTML_SUCCESS) return MetricStatus::kSuccess;
   if (rc == MTML_ERROR_NOT_SUPPORTED) return MetricStatus::kNotSupported;
   if (rc == MTML_ERROR_NO_PERMISSION) return MetricStatus::kPermissionDenied;
   return MetricStatus::kQueryFailed;
-}
-template <typename T> T Symbol(void* lib, const char* name) {
-  return reinterpret_cast<T>(dlsym(lib, name));
 }
 bool SameBus(const char* a, const char* b) {
   unsigned ad, ab, av, af, bd, bb, bv, bf;
@@ -153,17 +146,8 @@ MtmlReturn Memory(Mtml& lib, int ordinal, MtmlMemory** memory) {
   return map.memory_status;
 }
 
-bool Supported(MetricId id) {
-  switch (id) {
-    case MetricId::kDeviceName: case MetricId::kDeviceUuid: case MetricId::kPciBusId:
-    case MetricId::kMemoryTotal: case MetricId::kMemoryFree: case MetricId::kMemoryUsedRatio:
-    case MetricId::kCoreClock: case MetricId::kMemoryClock: case MetricId::kPowerUsage:
-    case MetricId::kChipTemperature: case MetricId::kPcieLinkGeneration: case MetricId::kPcieLinkWidth:
-    case MetricId::kPcieLinkPayloadCapacity: case MetricId::kComputeUtilizationRatio:
-      return true;
-    default: return false;
-  }
-}
+bool Supported(MetricId id) { return VendorCandidate(Device::Type::kMoore, id); }
+
 }  // namespace
 
 QueryStatus QueryMoore(const Device& device, const MetricRequest* requests, std::size_t count, MetricResult* results) {
@@ -185,7 +169,7 @@ QueryStatus QueryMoore(const Device& device, const MetricRequest* requests, std:
   }
   // Vendor headers do not establish whether a handle supports concurrent calls.
   std::lock_guard<std::mutex> query_lock(*map.query_mutex);
-  constexpr auto kCacheSize = static_cast<std::size_t>(MetricId::kMemoryUtilizationRatio) + 1;
+  constexpr auto kCacheSize = kMetricCacheSize;
   std::array<MetricResult, kCacheSize> cache{}; std::array<bool, kCacheSize> done{};
   MtmlGpu* gpu = nullptr; MtmlMemory* mem = nullptr;
   MtmlReturn gpu_rc = MTML_ERROR_NOT_SUPPORTED, mem_rc = MTML_ERROR_NOT_SUPPORTED;
@@ -246,7 +230,7 @@ QueryStatus QueryMoore(const Device& device, const MetricRequest* requests, std:
       if (id == MetricId::kPciBusId || id == MetricId::kPcieLinkGeneration || id == MetricId::kPcieLinkWidth || id == MetricId::kPcieLinkPayloadCapacity)
         out.observation_time_ns = pci_time;
       if (rc == MTML_SUCCESS) {
-        if (id == MetricId::kComputeUtilizationRatio && u > 100) {
+        if (id == MetricId::kComputeUtilizationRatio && !ValidPercent(u)) {
           out.status = MetricStatus::kQueryFailed; results[i] = out; continue;
         }
         if ((id == MetricId::kPcieLinkGeneration && u == 0) ||
@@ -262,7 +246,7 @@ QueryStatus QueryMoore(const Device& device, const MetricRequest* requests, std:
           else out.type = ValueType::kUint64;
         } else if (id == MetricId::kPowerUsage || id == MetricId::kMemoryUsedRatio || id == MetricId::kComputeUtilizationRatio) {
           out.type = ValueType::kDouble;
-          out.double_value = id == MetricId::kPowerUsage ? u / 1000.0 : id == MetricId::kComputeUtilizationRatio ? u / 100.0 : static_cast<double>(b) / a;
+          out.double_value = id == MetricId::kPowerUsage ? u / 1000.0 : id == MetricId::kComputeUtilizationRatio ? PercentRatio(u) : static_cast<double>(b) / a;
         } else if (id == MetricId::kChipTemperature && s < 0) out.status = MetricStatus::kQueryFailed;
         else {
           out.type = ValueType::kUint64;

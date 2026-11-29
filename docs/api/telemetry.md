@@ -1,8 +1,14 @@
-# Hardware telemetry API (V1)
+# Hardware Telemetry API (V1)
 
-Include `<infini/rt/telemetry.h>` and link `InfiniRT::infinirt`.
-The API is independent of the thread-local Runtime selection and queries an
-explicit `Device`. It does not set the current device or synchronize the GPU.
+## Overview
+
+The telemetry API queries an explicit `infini::rt::Device` independently of
+Runtime's current backend and device. It is synchronous, read-only, and does
+not select a device, synchronize it, or allocate device memory. It is exported
+from `infinirt` and requires no vendor management SDK in consumer headers.
+Support varies by device, driver, SDK, permissions and configuration.
+
+## Usage
 
 ```cpp
 #include <infini/rt/telemetry.h>
@@ -11,184 +17,169 @@ namespace rt = infini::rt;
 namespace tel = infini::rt::telemetry;
 
 tel::MetricRequest requests[] = {
-    {tel::MetricId::kMemoryFree}, {tel::MetricId::kComputeActiveRatio}};
-tel::MetricResult results[2];
+    {tel::MetricId::kMemoryFree},
+    {tel::MetricId::kComputeUtilizationRatio},
+};
+tel::MetricResult results[2]{};
 auto status = tel::Query(rt::Device{rt::Device::Type::kNvidia, 0},
                          requests, 2, results);
 if (status == tel::QueryStatus::kSuccess &&
     results[0].status == tel::MetricStatus::kSuccess) {
-  auto bytes = results[0].uint64_value;
-  (void)bytes;
+  auto free_bytes = results[0].uint64_value;
+  (void)free_bytes;
 }
 ```
 
-`Query` returns overall status, and writes one initialized result per request,
-including for unknown IDs and overall device errors. For a non-empty request
-both array pointers must be non-null and point to `count` valid elements; the
-arrays must not overlap. A zero-length request allows null pointers. Invalid
-arguments return `kInvalidArgument`, a negative index, an invalid type, an
-invalid CPU index, or, for a non-empty NVIDIA query, a CUDA ordinal outside the
-visible device count returns `kInvalidDevice`; CUDA-wide failures return `kError`.
-An unavailable, disabled,
-or unimplemented backend is reported per metric. Implemented adapters validate
-positive indices when they run; a build without an adapter cannot do so.
+For an optional example, configure `INFINI_RT_BUILD_TELEMETRY_EXAMPLE=ON`
+and run `infinirt_telemetry_example 0 --backend=nvidia`. Other supported
+backend arguments are `moore`, `metax`, `iluvatar` and `ascend`.
 
-Per-metric statuses are `kSuccess`, `kNotSupported`, `kBackendNotEnabled`,
-`kLibraryUnavailable`, `kNotImplemented`, `kPermissionDenied`, `kQueryFailed`
-and `kDeviceUnmappable`. Values are valid only for `kSuccess`; a valid zero is
-not a failure. `backend_error` is a raw CUDA or NVML status if available; it is
-for diagnostics and is not a portable error code. Strings are NUL-terminated
-in a fixed 128-byte buffer. The supported NVML name and UUID fit this buffer.
+## API Reference
 
-## Metrics and NVIDIA implementation
+`Query(device, requests, count, results)` accepts arrays of `count` nonoverlapping
+`MetricRequest` and `MetricResult` elements. Both may be null when `count` is
+zero; otherwise both must be non-null. Results are initialized and correspond
+positionally to requests. When `requests` is null and `results` is not, output
+elements are initialized even though the overall status is invalid argument.
+Unknown IDs are reported per metric. A nonnegative out-of-range index is
+validated only when the corresponding backend path can query a device count.
 
-| Metric ID (prefix `k`) | Value | Meaning |
+`QueryStatus::kSuccess` means processing completed; check each `MetricStatus`
+before reading the indicated `ValueType` field. A measured zero is valid.
+`backend_error` carries a raw vendor error where available, not a portable code.
+Strings are NUL-terminated in the fixed 128-byte field.
+
+## Metric Definitions
+
+IDs and layout are frozen. `uint64` values use `uint64_value`, ratios and power
+use `double_value`, and strings use `string_value`. Ratios are fractions,
+except that PCIe throughput/capacity ratios can exceed one.
+
+| Metric ID (`k` prefix) | Type / unit | Meaning |
 | --- | --- | --- |
-| DeviceName | string | Device model |
-| DeviceUuid | string | Physical GPU UUID |
-| PciBusId | string | CUDA device PCI bus ID |
-| MemoryTotal, MemoryFree | uint64, B | Total and free device memory |
-| MemoryUsedRatio | double, ratio | Memory capacity used / total; NVIDIA derives `(total - free) / total`, which may include driver reservations. Ascend uses the vendor-reported HBM capacity percentage |
-| ComputeActiveRatio | double, ratio | Fraction of the NVML sample period with at least one kernel executing; not SM occupancy or remaining FLOPS |
-| MemoryActiveRatio | double, ratio | Fraction of the NVML sample period with global memory read/write activity; not memory bandwidth utilization |
-| ComputeUtilizationRatio | double, ratio | Vendor-reported device or primary compute-engine utilization. Backends need not use identical sampling; not occupancy, FLOPS utilization, or guaranteed remaining capacity |
-| MemoryUtilizationRatio | double, ratio | Vendor-reported memory-access activity/resource utilization, not memory capacity use or bytes/s |
-| CoreClock, MemoryClock | uint64, MHz | SM and memory clock frequency |
-| PowerUsage, PowerLimit | double, W | NVML GPU power usage and power management limit |
-| ChipTemperature | uint64, degrees C | GPU temperature |
-| PcieTxThroughput, PcieRxThroughput | uint64, B/s | GPU-centric NVML TX/RX traffic over its documented 20 ms interval |
-| PcieTxBandwidthRatio, PcieRxBandwidthRatio | double, ratio | TX/RX throughput divided by the current theoretical one-direction encoded capacity |
-| PcieLinkGeneration, PcieLinkWidth | uint64 | Current negotiated PCIe generation and number of lanes, via NVML |
-| PcieLinkPayloadCapacity | uint64, B/s | Calculated one-direction line capacity after physical encoding, before protocol overhead; Gen 1–5 only |
+| DeviceName, DeviceUuid, PciBusId | string | Device name, vendor UUID, and PCI address; Ascend name is the DCMI chip name |
+| MemoryTotal, MemoryFree | uint64, B | Device memory total and free capacity; free does not guarantee allocatable memory |
+| MemoryUsedRatio | double, ratio | Capacity used / total; reservations and rounding depend on backend |
+| ComputeActiveRatio | double, ratio | Fraction of NVML's sample interval with at least one GPU kernel executing |
+| MemoryActiveRatio | double, ratio | Fraction of NVML's sample interval with global memory read/write activity, not bytes/s |
+| ComputeUtilizationRatio | double, ratio | Vendor-reported device or principal compute-engine utilization; not occupancy, FLOPS or remaining compute capacity |
+| MemoryUtilizationRatio | double, ratio | Vendor-reported memory-access activity or resource utilization, not capacity consumption or measured bytes/s |
+| CoreClock, MemoryClock | uint64, MHz | Current compute core and memory clock; Ascend CoreClock is AI Core |
+| PowerUsage, PowerLimit | double, W | Current power and configured power limit |
+| ChipTemperature | uint64, °C | Chip temperature |
+| PcieTxThroughput, PcieRxThroughput | uint64, B/s | Device-relative transmitted and received PCIe throughput |
+| PcieLinkGeneration, PcieLinkWidth | uint64 | Current negotiated generation and lane count |
+| PcieLinkPayloadCapacity | uint64, B/s | One-direction theoretical line capacity after physical encoding and before protocol overhead, Gen 1–5 |
+| PcieTxBandwidthRatio, PcieRxBandwidthRatio | double, ratio | Throughput divided by the theoretical one-direction encoded capacity |
+| ComputeUnitActiveRatio, ComputeUnitOccupancyRatio, TensorActiveRatio | double, ratio | Reserved for separately defined measured compute activity and occupancy; not implemented |
+| MemoryControllerActiveRatio, MemoryBandwidthUtilRatio | double, ratio | Reserved for measured controller activity and throughput against a defined capacity baseline; not implemented |
+| MemoryReadThroughput, MemoryWriteThroughput | uint64, B/s | Reserved for measured device-memory bytes/s by direction; not implemented |
+| NvlinkTxThroughput, NvlinkRxThroughput | uint64, B/s | Reserved for NVLink traffic by direction; not implemented |
 
-On November 28, 2026, the NVIDIA adapter was built with CUDA 12.9/NVML headers
-and tested on two A100 80GB PCIe GPUs with driver 575.57.08, with MIG disabled.
-The original 13 metrics (IDs 1–10 and 13–15) returned success on both devices.
-UUID and PCI address mapping matched `nvidia-smi` for both GPUs under
-`CUDA_VISIBLE_DEVICES=0,1`, `1,0`, and `1`, using `CUDA_DEVICE_ORDER=PCI_BUS_ID`.
-The example's short four-thread query check passed for both devices. A separate
-test set the current device to index 1, queried device 0 and verified that the
-current device stayed at index 1. CPU-only and NVML-disabled configurations also
-passed their selected tests, with the current-device test skipped in the latter.
-Other GPU models, driver versions, MIG devices, and long-running workloads remain
-unverified. See [recorded validation](telemetry-validation.md#recorded-validation)
-for environment details, test scope and observed latency.
-In a follow-up, both A100 example queries also reported PCIe Gen4 x16 and the
-corresponding theoretical capacity; the supplied output did not include an
-independent `nvidia-smi -q` link-state comparison.
+PCIe Gen 1–2 uses 8b/10b, Gen 3–5 uses 128b/130b; Gen 6+ is not
+converted. Capacity and throughput are not guaranteed available bandwidth.
+Ratios are not bus busy-time measurements and are not clamped. Different SDK
+calls in a batch do not form an atomic snapshot.
 
-CPU telemetry is unsupported. The preliminary Ascend DCMI adapter supports
-power, temperature, chip name, PCI ID, NPU utilization, HBM total/free, used
-ratio, HBM bandwidth utilization and frequencies, subject to SDK declarations and explicit scope gates; it has not been built with the target
-SDK or tested on hardware. See [Ascend investigation](telemetry-ascend-probe.md).
-Cambricon, Hygon, T-Head and Mars telemetry adapters are unimplemented. Preliminary MTML, MXSML and IXML adapters are present, but have
-not been built against their full vendor runtime SDKs or tested on hardware.
-Their exact per-metric status, mapping limitations, and lab procedures are in
-[three-vendor validation](telemetry-three-vendor-validation.md). An enabled unimplemented backend returns
-`kNotImplemented`; a disabled backend returns
-`kBackendNotEnabled`.
+## Backend Support
 
-`PowerLimit` uses `nvmlDeviceGetPowerManagementLimit`. It is not the effective
-limit after all limiters, which NVML exposes separately through
-`nvmlDeviceGetEnforcedPowerLimit`; the two can differ.
+`Yes` means implemented, conditional on the SDK, device and permissions;
+it does not imply hardware validation. `—` means not implemented.
 
-NVML specifies throughput in KB/s over 20 ms. NVIDIA's official monitoring
-example divides that value by 1000 for MB/s; applying decimal SI prefixes gives
-1000 B per reported KB. The adapter follows that contract, not a coefficient
-fitted from an A100 experiment. The v565-to-v570 change log records a reverted
-fix for a 1000x issue; affected devices/versions are not fully specified, so
-the adapter does not apply a guessed version correction. Driver-reported values
-may be affected by driver defects. TX is GPU-to-host and RX host-to-GPU.
-PCIe rates represent measured traffic, not peak or remaining bandwidth.
-See [NVML device queries](https://docs.nvidia.com/deploy/nvml-api/latest/api/group__nvmlDeviceQueries.html)
-and its [change log](https://docs.nvidia.com/deploy/nvml-api/620/change-log.html),
-and [NVIDIA's monitoring example](https://github.com/NVIDIA/gpu-monitoring-tools/blob/master/bindings/go/nvml/nvml.go).
-The throughput and ratios are implemented but not yet built or tested on A100.
-On NVIDIA, the two new utilization metrics reuse the same NVML call and sample as
-`ComputeActiveRatio` and `MemoryActiveRatio`. Raw percentages above 100 fail
-independently; zero remains valid. For other backends, see the
-[per-vendor metric matrix](telemetry-three-vendor-validation.md).
-No HBM bandwidth, occupancy, Tensor Core or NVLink throughput is implemented.
-See [validation and performance tools](telemetry-validation.md) for the opt-in
-PCIe consistency experiment and low-overhead telemetry latency benchmark.
-The appended IDs for SM activity, occupancy, tensor activity, memory controller
-activity, memory throughput/bandwidth and NVLink throughput
-are reserved and return `kNotImplemented` on NVIDIA. Their definitions and
-the evidence required for implementation are in [resource metrics](telemetry-resource-metrics.md).
+| Metric group | NVIDIA | Moore Threads | MetaX | Iluvatar | Ascend |
+| --- | --- | --- | --- | --- | --- |
+| Name / UUID / PCI ID | Yes | Yes | Yes | Yes | Name / PCI ID only |
+| Memory total / free / used ratio | Yes | Yes | Yes | Yes | Yes, HBM |
+| Compute utilization | Yes | Yes | Yes | Yes | Yes, NPU |
+| Memory utilization | Yes | — | — | Yes | Yes, HBM bandwidth |
+| Compute / memory active-time ratios | Yes | — | — | — | — |
+| Core / memory clock, power, temperature | Yes | Yes | Yes | Yes | Yes |
+| Power limit | Yes | — | — | — | — |
+| PCIe generation / width / capacity | Yes | Yes | Yes | Yes | — |
+| PCIe TX/RX throughput / ratios | Yes | — | Yes | Yes | — |
 
-For PCIe generations 1 and 2 the capacity calculation uses 8b/10b; generations
-3–5 use 128b/130b. For example Gen4 x16 is 31,507,692,307 B/s per direction.
-This is a theoretical encoding-adjusted ceiling, not usable application
-bandwidth, and does not subtract packet, flow-control or other protocol overhead.
-Generation and width are separate observations and may change between calls;
-their later software observation time is used for the derived result. Unknown
-generations, including Gen6, are not converted. Neither this capacity nor its
-difference with traffic is a promise of remaining bandwidth.
-Ratios use separately queried throughput, generation and width; the readings
-are not an atomic snapshot, and protocol overhead/traffic scope are not the same
-as the theoretical line capacity. Ratios may exceed one and are not clamped.
+NVIDIA uses NVML utilization for both the generic and NVML active-time
+metrics. MTML compute utilization represents the graphics core, which can
+include compute workloads. MetaX's GPU utilization has an undocumented
+sampling method. Iluvatar uses its IXML utilization fields. Ascend's generic
+memory metric uses DCMI HBM bandwidth utilization, not HBM capacity or
+active-time utilization.
 
-## Timing
+NVIDIA PCIe throughput uses the NVML KB/s contract, interpreted as 1000 B/s
+per KB/s, with a documented 20 ms interval. Iluvatar IXML KB/s and MetaX
+MXSML KBytes/s use the same decimal convention; their direction, traffic scope,
+window and unit behavior still require target SDK and hardware verification.
+For MetaX, TX/RX direction is inferred from the device-scoped counter names.
+Ascend HBM total/free uses DCMI `memory_size` and `memory_usage`, interpreted
+as units of 1024² bytes. That convention and device scope require validation
+against the target SDK and `npu-smi`. Its capacity ratio uses the separately
+reported, percentage-resolution DCMI type 6 value.
 
-`observation_time_ns` is UTC Unix nanoseconds recorded by software after a
-vendor call, or zero if no observation was made. It is not a hardware sample
-time. For a cached `PciBusId`, it is the time of the original CUDA PCI lookup,
-not the time of the latest query. `hardware_sample_time_ns` and
-`sampling_window_ns` are zero (unknown)
-in this version except the documented 20 ms window for NVIDIA PCIe throughput
-and ratios. NVML utilization values summarize a hardware-dependent window;
-the API used does not supply the exact window. NVML power can be instantaneous
-or averaged depending on the GPU. Batch results are not an atomic snapshot.
-Metrics obtained by one memory or utilization call share the result and
-observation time. Duplicate metric requests reuse the first result in that call.
-There is no background sampler or cross-query sample cache.
+CPU telemetry metrics are unsupported. Cambricon, Hygon, T-Head and Mars
+telemetry adapters are not implemented. Basic NVIDIA metrics and PCIe link
+capacity were previously checked on A100; the current code and newer PCIe
+throughput implementation require regression. The other adapters have not
+been validated against complete target SDKs and devices.
 
-## Optional dependency and mapping
+## Status Codes
 
-On Linux NVIDIA builds, CMake looks for `nvml.h` when
-`INFINI_RT_ENABLE_NVML=ON` (default). If it is absent, the public API still
-builds and NVIDIA metrics report `kLibraryUnavailable`. Set the option to OFF
-to explicitly build the same fallback. The adapter resolves
-`libnvidia-ml.so.1` and symbols at runtime; it is not a linked dependency and
-consumers do not need NVML headers. Missing essential symbols or library report
-unavailable; missing optional metric symbols report unsupported. Initialization
-is performed once. The initialized NVML library and successful device handles
-are retained until process exit, deliberately without `nvmlShutdown`/`dlclose`
-to avoid racing active callers during static destruction. The OS reclaims them.
-An initialization failure is retained for the process lifetime; retry requires
-restarting the process. The per-device handle and PCI bus ID are cached after
-successful UUID/MIG validation. Cache lookups take a short mutex; metric calls
-do not hold it. Concurrent first queries may perform duplicate lookups, but only
-successful mappings are cached. CUDA/NVML configuration and device topology are assumed
-stable for the process lifetime; restart after device reset or reconfiguration.
+Overall `QueryStatus` is `kSuccess`, `kInvalidArgument`, `kInvalidDevice` or
+`kError`. Metric statuses are `kSuccess`, `kNotSupported` (unknown metric,
+missing optional symbol or vendor unsupported), `kBackendNotEnabled`,
+`kLibraryUnavailable`, `kNotImplemented`, `kPermissionDenied`, `kQueryFailed`
+and `kDeviceUnmappable`. A missing/incompatible SDK declaration can leave an
+adapter unavailable or a metric unsupported depending on the backend.
 
-CUDA's visible logical index is resolved to a PCI bus ID. The adapter looks up
-the NVML physical handle by PCI ID, checks MIG mode is disabled or the GPU does
-not support MIG,
-and checks its UUID against the CUDA device UUID before caching the handle.
-Missing MIG-mode verification, enabled MIG mode, or UUID mismatch returns
-`kDeviceUnmappable`. This deliberately rejects all MIG-enabled GPUs; MIG support
-is not implemented. No NVML ordinal fallback is used. CUDA_VISIBLE_DEVICES
-filtering and reordering were verified on the A100 setup described above and
-should also be validated on other target environments.
+## Sampling and Concurrency
 
-On Linux, an existing `LD_LIBRARY_PATH` may select an older `libinfinirt.so`
-before the new build's RUNPATH. When running the example directly, prepend the
-build library directory for that command, preserving the existing paths:
+`observation_time_ns` is software UTC Unix nanoseconds after observation, or
+zero when unknown; a cached PCI ID keeps its original observation time.
+`hardware_sample_time_ns` and `sampling_window_ns` are zero when unknown.
+NVIDIA PCIe throughput reports the documented 20 ms window. NVML utilization
+has a device-dependent window; exact sample time and freshness are unavailable.
+Query frequency is not the hardware refresh frequency.
 
-```sh
-LD_LIBRARY_PATH="/tmp/infinirt-telemetry-build/src${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-  /tmp/infinirt-telemetry-build/infinirt_telemetry_example 0 --threads
-```
+Calls with independent output arrays may run concurrently. The NVIDIA handle
+cache uses a mutex only for mapping; Moore, MetaX and Iluvatar serialize queries
+on the same mapped device. Ascend does not add per-device serialization;
+concurrent DCMI behavior requires target SDK validation. Vendor libraries and
+successful mappings are retained for process lifetime to avoid teardown races;
+initialization failures may require process restart. Restart after device
+visibility, topology, partition, or device-reset changes. Lazy mapping can
+allocate host memory; there is no background sampling thread.
 
-CTest prepends the appropriate build or test-install library directory for each
-test process. This does not change the shell environment or any existing install.
+## Build and Dependencies
 
-## ABI
+Telemetry is part of `infinirt` for every build. Management headers are private
+and management libraries are loaded dynamically; they are not required by an
+installed consumer. `INFINI_RT_ENABLE_NVML=OFF` disables the NVIDIA adapter.
+Optional MTML, MXSML, IXML and DCMI headers are detected at configuration time;
+a missing adapter does not disable the existing Runtime. Their per-metric
+symbols are resolved at runtime. Some SDK compatibility checks require a set
+of declarations before compiling the adapter, even if an individual metric
+would not be queried. No DCGM or CUPTI dependency is added.
 
-`MetricRequest`, `MetricResult`, enum representations and numeric values are V1
-and must not change. New metric IDs may be appended using unused numeric values.
-A future change to either structure, array stride, or existing type/meaning
-requires new versioned types and a new query entry point. This API uses C++17
-and follows the same compiler/C++ ABI requirements as the existing library; it
-is not a C ABI.
+The NVIDIA adapter maps the CUDA-visible device by PCI address and UUID, and
+rejects MIG-enabled or unverifiable devices. Moore checks UUID, PCI identity,
+active virtual devices and MPC state. MetaX checks Runtime UUID against exactly
+one non-virtual MXSML device and validates the management handle UUID. These
+identity rules must be checked with the deployed SDK.
+
+Iluvatar cannot reliably detect partitions and returns `kDeviceUnmappable` by
+default. Set `INFINI_RT_IXML_WHOLE_DEVICE_CONFIRMED=ON` only after confirming
+all queried devices are whole devices. Ascend validates the ACL/DCMI ID round
+trip but cannot detect all vNPUs. It likewise fails closed unless
+`INFINI_RT_ASCEND_WHOLE_DEVICE_CONFIRMED=ON` is set after independent
+whole-device confirmation. DCMI type 10 returns a meaningless zero in PCIe
+passthrough VMs and their containers, so Ascend memory utilization also requires
+`INFINI_RT_ASCEND_HBM_BANDWIDTH_SCOPE_CONFIRMED=ON`, only after independently
+excluding those environments. These build settings are assertions, not
+runtime detection; re-evaluate them after deployment changes.
+
+## Compatibility
+
+V1 C++ enum values, structures and array element layouts are ABI-frozen. New
+IDs can be appended; changing a structure, stride, existing value or meaning
+requires a versioned type and query entry point. The C++ ABI and toolchain
+requirements are the same as for the existing InfiniRT library. The public
+header can be included independently and does not include management SDKs.

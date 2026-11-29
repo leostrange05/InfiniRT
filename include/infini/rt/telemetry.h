@@ -9,6 +9,14 @@ namespace infini::rt::telemetry {
 
 // V1 enum values and structures are ABI-frozen. Add metric IDs without changing
 // existing values; use new types and a new entry point for layout changes.
+// Values are per explicitly requested device. Names and UUIDs are strings;
+// capacities are bytes; clocks are MHz; temperatures are degrees Celsius;
+// powers are watts; throughput and link capacity are bytes/second; utilization
+// and bandwidth ratios are doubles. PCIe TX/RX are device-relative. The link
+// capacity is theoretical, after line encoding and before protocol overhead.
+// ComputeActiveRatio and MemoryActiveRatio are activity-time ratios, not
+// occupancy or byte bandwidth. See telemetry.md for per-backend semantics and
+// the definitions of reserved metrics.
 enum class MetricId : std::uint32_t {
   kDeviceName = 1, kDeviceUuid = 2, kPciBusId = 3,
   kMemoryTotal = 4, kMemoryFree = 5, kMemoryUsedRatio = 6,
@@ -42,6 +50,8 @@ enum class MetricStatus : std::uint32_t {
 enum class ValueType : std::uint32_t { kNone = 0, kUint64 = 1, kDouble = 2, kString = 3 };
 
 struct MetricRequest { MetricId id; };
+// Results correspond positionally to requests. Read a value field only when
+// status is kSuccess and type selects that field; zero can be a valid value.
 struct MetricResult {
   MetricId id{};
   MetricStatus status{MetricStatus::kQueryFailed};
@@ -59,8 +69,23 @@ struct MetricResult {
   std::int32_t backend_error{};
 };
 
-// Empty requests accept null arrays. All results are initialized if both
-// arrays are non-null. A successful Query can contain failed metric results.
+// Queries the explicit device without changing the calling thread's current
+// device or synchronizing it. For count > 0, requests and results must point
+// to non-overlapping arrays of at least count elements. For count == 0 either
+// may be null. If results is non-null and requests is null, count result
+// elements are initialized before kInvalidArgument is returned.
+//
+// QueryStatus reports argument, device or overall dispatch errors. kSuccess
+// means request processing completed, not that all metrics succeeded. Results
+// are initialized before device/dispatch errors, and each requested metric has
+// its own status. Unknown IDs are reported as kNotSupported. A backend without
+// an adapter may be unable to validate a nonnegative device index.
+//
+// Concurrent calls with independent arrays are supported; device mapping and
+// vendor calls may be serialized. A batch is not an atomic hardware snapshot.
+// Values and observation timestamps may be shared when metrics use one SDK
+// call. No sampling thread is created. Mapping caches assume device visibility
+// and topology remain stable for the process lifetime.
 QueryStatus Query(const Device& device, const MetricRequest* requests,
                   std::size_t count, MetricResult* results);
 

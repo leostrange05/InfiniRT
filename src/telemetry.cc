@@ -1,11 +1,15 @@
 #include <infini/rt/telemetry.h>
 #include "telemetry/telemetry_backend.h"
+#include "telemetry/capabilities.h"
 #ifdef WITH_NVIDIA
 #include <cuda_runtime_api.h>
 #endif
 
 namespace infini::rt::telemetry {
 namespace {
+using detail::Known;
+using detail::Deferred;
+using detail::VendorCandidate;
 bool Enabled(Device::Type type) {
   switch (type) {
 #ifdef WITH_CPU
@@ -38,52 +42,6 @@ bool Enabled(Device::Type type) {
 #ifdef WITH_MARS
     case Device::Type::kMars: return true;
 #endif
-    default: return false;
-  }
-}
-bool Known(MetricId id) {
-  switch (id) {
-    case MetricId::kDeviceName: case MetricId::kDeviceUuid: case MetricId::kPciBusId:
-    case MetricId::kMemoryTotal: case MetricId::kMemoryFree: case MetricId::kMemoryUsedRatio:
-    case MetricId::kComputeActiveRatio: case MetricId::kMemoryActiveRatio:
-    case MetricId::kCoreClock: case MetricId::kMemoryClock:
-    case MetricId::kPcieTxThroughput: case MetricId::kPcieRxThroughput:
-    case MetricId::kPowerUsage: case MetricId::kChipTemperature: case MetricId::kPowerLimit:
-    case MetricId::kPcieLinkGeneration: case MetricId::kPcieLinkWidth:
-    case MetricId::kPcieLinkPayloadCapacity:
-    case MetricId::kComputeUnitActiveRatio: case MetricId::kComputeUnitOccupancyRatio:
-    case MetricId::kTensorActiveRatio: case MetricId::kMemoryControllerActiveRatio:
-    case MetricId::kMemoryBandwidthUtilRatio: case MetricId::kMemoryReadThroughput:
-    case MetricId::kMemoryWriteThroughput: case MetricId::kPcieTxBandwidthRatio:
-    case MetricId::kPcieRxBandwidthRatio: case MetricId::kNvlinkTxThroughput:
-    case MetricId::kNvlinkRxThroughput: case MetricId::kComputeUtilizationRatio:
-    case MetricId::kMemoryUtilizationRatio: return true;
-  }
-  return false;
-}
-bool Deferred(MetricId id) {
-  switch (id) {
-    case MetricId::kComputeUnitActiveRatio: case MetricId::kComputeUnitOccupancyRatio:
-    case MetricId::kTensorActiveRatio: case MetricId::kMemoryControllerActiveRatio:
-    case MetricId::kMemoryBandwidthUtilRatio: case MetricId::kMemoryReadThroughput:
-    case MetricId::kMemoryWriteThroughput: case MetricId::kNvlinkTxThroughput:
-    case MetricId::kNvlinkRxThroughput: return true;
-    default: return false;
-  }
-}
-bool VendorCandidate(Device::Type type, MetricId id) {
-  switch (id) {
-    case MetricId::kDeviceName: case MetricId::kDeviceUuid: case MetricId::kPciBusId:
-    case MetricId::kMemoryTotal: case MetricId::kMemoryFree: case MetricId::kMemoryUsedRatio:
-    case MetricId::kCoreClock: case MetricId::kMemoryClock: case MetricId::kPowerUsage:
-    case MetricId::kChipTemperature: case MetricId::kPcieLinkGeneration:
-    case MetricId::kPcieLinkWidth: case MetricId::kPcieLinkPayloadCapacity:
-    case MetricId::kComputeUtilizationRatio:
-      return type == Device::Type::kMoore || type == Device::Type::kMetax || type == Device::Type::kIluvatar;
-    case MetricId::kMemoryUtilizationRatio: return type == Device::Type::kIluvatar;
-    case MetricId::kPcieTxThroughput: case MetricId::kPcieRxThroughput:
-    case MetricId::kPcieTxBandwidthRatio: case MetricId::kPcieRxBandwidthRatio:
-      return type == Device::Type::kIluvatar || type == Device::Type::kMetax;
     default: return false;
   }
 }
@@ -120,12 +78,7 @@ QueryStatus Query(const Device& device, const MetricRequest* requests,
   if (device.type() == Device::Type::kAscend) {
     for (std::size_t i = 0; i < count; ++i) {
       if (!Known(requests[i].id)) continue;
-      if (requests[i].id == MetricId::kPowerUsage || requests[i].id == MetricId::kChipTemperature ||
-          requests[i].id == MetricId::kComputeUtilizationRatio || requests[i].id == MetricId::kMemoryUsedRatio ||
-          requests[i].id == MetricId::kMemoryTotal || requests[i].id == MetricId::kMemoryFree ||
-          requests[i].id == MetricId::kMemoryUtilizationRatio ||
-          requests[i].id == MetricId::kMemoryClock || requests[i].id == MetricId::kCoreClock || requests[i].id == MetricId::kDeviceName ||
-          requests[i].id == MetricId::kPciBusId) {
+      if (VendorCandidate(device.type(), requests[i].id)) {
 #if defined(INFINI_RT_HAS_ASCEND_DCMI)
         results[i].status = MetricStatus::kQueryFailed;
 #elif defined(INFINI_RT_HAS_ASCEND_DCMI_HEADER)

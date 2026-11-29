@@ -61,21 +61,6 @@ consumer that includes `<infini/rt.h>`.
 
 ## Hardware telemetry
 
-The independent [telemetry API](api/telemetry.md) is available for every build.
-The NVIDIA adapter was built and tested on two A100 80GB PCIe GPUs with CUDA
-12.9 and driver 575.57.08. CPU-only and NVIDIA builds with NVML disabled also
-passed selected telemetry and install-consumer tests. PCIe throughput and
-bandwidth ratios have since been implemented using NVML but require a fresh
-Linux build and A100 validation; MIG and other NVIDIA devices and driver versions remain
-unverified. CPU telemetry is unsupported. A preliminary Ascend DCMI adapter
-covers selected identity, utilization, frequency, power and temperature metrics;
-it has not been built against the target SDK or tested on Ascend hardware. Preliminary Moore Threads, MetaX and Iluvatar adapters exist;
-their SDK and hardware compatibility is unverified. See the
-[metric and verification matrix](api/telemetry-three-vendor-validation.md).
-Other vendor telemetry adapters are not implemented. Runtime
-support in the table above does not imply telemetry
-support. See [validation details](api/telemetry-validation.md#recorded-validation).
-Current PCIe generation, width and a Gen1–5 theoretical capacity were later
-built and queried on both A100 GPUs; see the follow-up validation record. Fine-grained
-DCGM metrics are reserved, not implemented; see the
-[resource metrics investigation](api/telemetry-resource-metrics.md).
+The independent [hardware telemetry API](api/telemetry.md) documents metric
+support, management SDK dependencies, scope restrictions, and verification
+status. Runtime support does not imply telemetry support.

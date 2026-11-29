@@ -1,10 +1,9 @@
 #include "telemetry_backend.h"
+#include "common.h"
 
 #include <acl/acl.h>
 #include <dcmi_interface_api.h>
-#include <dlfcn.h>
 
-#include <chrono>
 #include <array>
 #include <cstdio>
 #include <cstring>
@@ -14,13 +13,6 @@
 
 namespace infini::rt::telemetry::detail {
 namespace {
-std::uint64_t Now() {
-  return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-      std::chrono::system_clock::now().time_since_epoch()).count());
-}
-template <typename T> T Symbol(void* library, const char* name) {
-  return reinterpret_cast<T>(dlsym(library, name));
-}
 struct Dcmi {
   void* library = nullptr;
   decltype(&aclrtGetLogicDevIdByUserDevId) acl_logic = nullptr;
@@ -115,7 +107,7 @@ QueryStatus QueryAscend(const Device& device, const MetricRequest* requests,
   // An ID round-trip alone does not distinguish a vNPU from its parent chip.
   Fail(results, count, MetricStatus::kDeviceUnmappable, 0); return QueryStatus::kSuccess;
 #endif
-  constexpr auto cache_size = static_cast<std::size_t>(MetricId::kMemoryUtilizationRatio) + 1;
+  constexpr auto cache_size = kMetricCacheSize;
   std::array<bool, cache_size> done{};
   std::array<MetricResult, cache_size> values{};
 #ifdef INFINI_RT_DCMI_HAS_HBM
@@ -171,7 +163,7 @@ QueryStatus QueryAscend(const Device& device, const MetricRequest* requests,
           const int type = id == MetricId::kComputeUtilizationRatio ? npu_type :
               id == MetricId::kMemoryUsedRatio ? memory_type : bandwidth_type;
           status = dcmi.utilization(card, chip, type, &value);
-          if (!status && value <= 100) { result.status = MetricStatus::kSuccess; result.type = ValueType::kDouble; result.double_value = value / 100.0; }
+          if (!status && ValidPercent(value)) { result.status = MetricStatus::kSuccess; result.type = ValueType::kDouble; result.double_value = PercentRatio(value); }
         }
       }
 #endif

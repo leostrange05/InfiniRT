@@ -22,9 +22,8 @@ Start with these pages:
   backends.
 - [Runtime API](api/runtime.md): the runtime namespace and backend dispatch
   model.
-- [Hardware telemetry](api/telemetry.md): explicit-device metrics, statuses and
-  sampling semantics; [validation and performance](api/telemetry-validation.md)
-  describes the tested configurations and optional tools.
+- [Hardware telemetry](api/telemetry.md): explicit-device metrics, statuses,
+  backend support, and sampling semantics.
 - [Core Types](api/core-types.md): `Device`, `DataType`, and `TensorView`.
 - [Backends](backends.md): supported backend options and API support notes.
 - [Compatibility](compatibility.md): stable API boundary and internal headers.
