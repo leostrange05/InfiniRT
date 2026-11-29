@@ -46,6 +46,21 @@ function(add_infini_rt_backend_graph_test backend device_type supports_graph_cap
             "INFINI_RT_TEST_SUPPORTS_GRAPH_CAPTURE=${supports_graph_capture}")
 endfunction()
 
+# Standalone telemetry fixtures compile telemetry.cc directly. The root build
+# supplies global WITH_* definitions for the real backend, so remove every
+# backend that is not explicitly requested by the fixture.
+function(isolate_telemetry_mock_backends target)
+    foreach(_backend CPU NVIDIA ILUVATAR HYGON THEAD METAX MARS CAMBRICON MOORE ASCEND)
+        if(NOT _backend IN_LIST ARGN)
+            if(MSVC)
+                target_compile_options(${target} PRIVATE "/UWITH_${_backend}")
+            else()
+                target_compile_options(${target} PRIVATE "-UWITH_${_backend}")
+            endif()
+        endif()
+    endforeach()
+endfunction()
+
 add_infini_rt_test(test_smoke test_smoke.cc)
 add_infini_rt_test(test_telemetry test_telemetry.cc)
 find_package(Threads REQUIRED)
@@ -54,6 +69,7 @@ if(_gpu_backend_count EQUAL 0)
     ${PROJECT_SOURCE_DIR}/src/telemetry.cc)
   target_include_directories(test_telemetry_vendor_unavailable PRIVATE
     ${PROJECT_SOURCE_DIR}/tests ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/generated/include)
+  isolate_telemetry_mock_backends(test_telemetry_vendor_unavailable MOORE METAX ILUVATAR)
   target_compile_definitions(test_telemetry_vendor_unavailable PRIVATE WITH_MOORE=1 WITH_METAX=1 WITH_ILUVATAR=1)
   target_compile_features(test_telemetry_vendor_unavailable PRIVATE cxx_std_17)
   add_test(NAME test_telemetry_vendor_unavailable COMMAND test_telemetry_vendor_unavailable)
@@ -64,6 +80,7 @@ if(WITH_MOORE AND INFINI_RT_MTML_SDK_COMPATIBLE)
     target_include_directories(test_telemetry_moore_mock BEFORE PRIVATE
         ${PROJECT_SOURCE_DIR}/tests/telemetry_moore_mock ${INFINI_RT_MTML_INCLUDE_DIR}
         ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/generated/include)
+    isolate_telemetry_mock_backends(test_telemetry_moore_mock MOORE)
     target_compile_definitions(test_telemetry_moore_mock PRIVATE WITH_MOORE=1 INFINI_RT_HAS_MTML=1)
     if(INFINI_RT_MTML_HAS_UTILIZATION)
         target_compile_definitions(test_telemetry_moore_mock PRIVATE INFINI_RT_MTML_HAS_UTILIZATION=1)
@@ -93,6 +110,7 @@ if(WITH_METAX AND INFINI_RT_MXSML_SDK_COMPATIBLE)
         ${PROJECT_SOURCE_DIR}/tests/telemetry_metax_mock ${PROJECT_SOURCE_DIR}/tests/telemetry_moore_mock
         ${INFINI_RT_MXSML_INCLUDE_DIR} ${INFINI_RT_MXSML_EX_INCLUDE_DIR}
         ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/generated/include)
+    isolate_telemetry_mock_backends(test_telemetry_metax_mock METAX)
     target_compile_definitions(test_telemetry_metax_mock PRIVATE WITH_METAX=1 INFINI_RT_HAS_MXSML=1)
     if(INFINI_RT_MXSML_HAS_UTILIZATION)
         target_compile_definitions(test_telemetry_metax_mock PRIVATE INFINI_RT_MXSML_HAS_UTILIZATION=1)
@@ -120,6 +138,7 @@ if(WITH_ILUVATAR AND INFINI_RT_IXML_SDK_COMPATIBLE)
     target_include_directories(test_telemetry_iluvatar_mock BEFORE PRIVATE
         ${PROJECT_SOURCE_DIR}/tests/telemetry_mock ${INFINI_RT_IXML_INCLUDE_DIR}
         ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/generated/include)
+    isolate_telemetry_mock_backends(test_telemetry_iluvatar_mock ILUVATAR)
     target_compile_definitions(test_telemetry_iluvatar_mock PRIVATE WITH_ILUVATAR=1 INFINI_RT_HAS_IXML=1 INFINI_RT_IXML_WHOLE_DEVICE_CONFIRMED=1)
     if(INFINI_RT_IXML_HAS_UTILIZATION)
         target_compile_definitions(test_telemetry_iluvatar_mock PRIVATE INFINI_RT_IXML_HAS_UTILIZATION=1)
@@ -145,6 +164,7 @@ if(WITH_ILUVATAR AND INFINI_RT_IXML_SDK_COMPATIBLE)
     target_include_directories(test_telemetry_iluvatar_scope BEFORE PRIVATE
         ${PROJECT_SOURCE_DIR}/tests/telemetry_mock ${INFINI_RT_IXML_INCLUDE_DIR}
         ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/generated/include)
+    isolate_telemetry_mock_backends(test_telemetry_iluvatar_scope ILUVATAR)
     target_compile_definitions(test_telemetry_iluvatar_scope PRIVATE WITH_ILUVATAR=1 INFINI_RT_HAS_IXML=1)
     target_link_libraries(test_telemetry_iluvatar_scope PRIVATE Threads::Threads)
     target_compile_options(test_telemetry_iluvatar_scope PRIVATE -UNDEBUG)
@@ -178,6 +198,7 @@ add_executable(test_telemetry_mock test_telemetry_mock.cc
 target_include_directories(test_telemetry_mock PRIVATE
     ${PROJECT_SOURCE_DIR}/tests/telemetry_mock ${PROJECT_SOURCE_DIR}/tests
     ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/generated/include)
+isolate_telemetry_mock_backends(test_telemetry_mock NVIDIA)
 target_compile_definitions(test_telemetry_mock PRIVATE
     WITH_NVIDIA=1 INFINI_RT_HAS_NVML=1)
 target_compile_features(test_telemetry_mock PRIVATE cxx_std_17)
@@ -197,6 +218,7 @@ add_executable(test_telemetry_no_nvml test_telemetry_no_nvml.cc
     ${PROJECT_SOURCE_DIR}/src/telemetry.cc)
 target_include_directories(test_telemetry_no_nvml PRIVATE ${PROJECT_SOURCE_DIR}/tests/telemetry_mock ${PROJECT_SOURCE_DIR}/tests
     ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/generated/include)
+isolate_telemetry_mock_backends(test_telemetry_no_nvml NVIDIA)
 target_compile_definitions(test_telemetry_no_nvml PRIVATE WITH_NVIDIA=1)
 target_compile_features(test_telemetry_no_nvml PRIVATE cxx_std_17)
 add_test(NAME test_telemetry_no_nvml COMMAND test_telemetry_no_nvml)
@@ -208,6 +230,7 @@ add_executable(test_telemetry_ascend_mock test_telemetry_ascend_mock.cc
 target_include_directories(test_telemetry_ascend_mock PRIVATE
     ${PROJECT_SOURCE_DIR}/tests/telemetry_ascend_mock
     ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/generated/include)
+isolate_telemetry_mock_backends(test_telemetry_ascend_mock ASCEND)
 target_compile_definitions(test_telemetry_ascend_mock PRIVATE
     WITH_ASCEND=1 INFINI_RT_HAS_ASCEND_DCMI=1 INFINI_RT_DCMI_HAS_UTILIZATION=1
     INFINI_RT_DCMI_HAS_HBM=1 INFINI_RT_DCMI_HAS_HBM_CAPACITY=1 INFINI_RT_DCMI_HAS_CHIP_INFO=1 INFINI_RT_DCMI_HAS_PCIE_INFO=1 INFINI_RT_DCMI_HAS_FREQUENCY=1
@@ -224,6 +247,7 @@ foreach(_gate whole bandwidth)
         ${PROJECT_SOURCE_DIR}/tests/telemetry_ascend_mock
         ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/generated/include)
     target_compile_features(test_telemetry_ascend_${_gate}_scope PRIVATE cxx_std_17)
+    isolate_telemetry_mock_backends(test_telemetry_ascend_${_gate}_scope ASCEND)
     target_compile_definitions(test_telemetry_ascend_${_gate}_scope PRIVATE
         WITH_ASCEND=1 INFINI_RT_HAS_ASCEND_DCMI=1 INFINI_RT_DCMI_HAS_UTILIZATION=1
         INFINI_RT_DCMI_HAS_HBM=1 INFINI_RT_DCMI_HAS_HBM_CAPACITY=1 INFINI_RT_DCMI_HAS_CHIP_INFO=1 INFINI_RT_DCMI_HAS_PCIE_INFO=1

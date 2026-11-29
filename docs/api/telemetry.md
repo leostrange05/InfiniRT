@@ -12,21 +12,25 @@ Support varies by device, driver, SDK, permissions and configuration.
 
 ```cpp
 #include <infini/rt/telemetry.h>
+#include <iostream>
 
 namespace rt = infini::rt;
 namespace tel = infini::rt::telemetry;
 
-tel::MetricRequest requests[] = {
-    {tel::MetricId::kMemoryFree},
-    {tel::MetricId::kComputeUtilizationRatio},
-};
-tel::MetricResult results[2]{};
-auto status = tel::Query(rt::Device{rt::Device::Type::kNvidia, 0},
-                         requests, 2, results);
-if (status == tel::QueryStatus::kSuccess &&
-    results[0].status == tel::MetricStatus::kSuccess) {
-  auto free_bytes = results[0].uint64_value;
-  (void)free_bytes;
+int main() {
+  tel::MetricRequest requests[] = {
+      {tel::MetricId::kMemoryFree},
+      {tel::MetricId::kComputeUtilizationRatio},
+  };
+  tel::MetricResult results[2]{};
+  auto status = tel::Query(rt::Device{rt::Device::Type::kNvidia, 0},
+                           requests, 2, results);
+  if (status != tel::QueryStatus::kSuccess) return 1;
+  if (results[0].status == tel::MetricStatus::kSuccess)
+    std::cout << "Free memory (B): " << results[0].uint64_value << '\n';
+  if (results[1].status == tel::MetricStatus::kSuccess)
+    std::cout << "Compute utilization: " << results[1].double_value << '\n';
+  return 0;
 }
 ```
 
@@ -127,8 +131,14 @@ Overall `QueryStatus` is `kSuccess`, `kInvalidArgument`, `kInvalidDevice` or
 `kError`. Metric statuses are `kSuccess`, `kNotSupported` (unknown metric,
 missing optional symbol or vendor unsupported), `kBackendNotEnabled`,
 `kLibraryUnavailable`, `kNotImplemented`, `kPermissionDenied`, `kQueryFailed`
-and `kDeviceUnmappable`. A missing/incompatible SDK declaration can leave an
-adapter unavailable or a metric unsupported depending on the backend.
+and `kDeviceUnmappable`. These statuses apply independently to each requested
+metric, so one failed metric does not prevent others from succeeding. Missing
+or incompatible SDK declarations, runtime libraries, or optional symbols can
+produce different statuses depending on the backend and failure stage. For
+example, an Ascend build that finds DCMI headers but lacks required adapter
+declarations reports `kNotImplemented` for its candidate metrics; absent DCMI
+headers report `kLibraryUnavailable`. `backend_error` is diagnostic and may be
+zero when no backend error code is available.
 
 ## Sampling and Concurrency
 
@@ -158,6 +168,23 @@ a missing adapter does not disable the existing Runtime. Their per-metric
 symbols are resolved at runtime. Some SDK compatibility checks require a set
 of declarations before compiling the adapter, even if an individual metric
 would not be queried. No DCGM or CUPTI dependency is added.
+
+When automatic header discovery does not find an installed management SDK,
+pass the applicable CMake cache variables as directories containing the named
+headers (the two MetaX headers may be in the same directory):
+
+| CMake variable | Header |
+| --- | --- |
+| `INFINI_RT_NVML_INCLUDE_DIR` | `nvml.h` |
+| `INFINI_RT_MTML_INCLUDE_DIR` | `mtml.h` or `mtml_2.2.0.h` |
+| `INFINI_RT_MXSML_INCLUDE_DIR` | `MxSml.h` |
+| `INFINI_RT_MXSML_EX_INCLUDE_DIR` | `MxSmlExtension.h` |
+| `INFINI_RT_IXML_INCLUDE_DIR` | `ixml.h`, or `api.h` when the directory is explicitly supplied |
+| `INFINI_RT_DCMI_INCLUDE_DIR` | `dcmi_interface_api.h` |
+
+For example, add `-DINFINI_RT_DCMI_INCLUDE_DIR=/path/to/dcmi/include` to the
+Ascend CMake configuration. Runtime SDK paths and libraries still follow the
+existing backend configuration; these variables only locate management headers.
 
 The NVIDIA adapter maps the CUDA-visible device by PCI address and UUID, and
 rejects MIG-enabled or unverifiable devices. Moore checks UUID, PCI identity,
