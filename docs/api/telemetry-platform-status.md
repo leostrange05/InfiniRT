@@ -9,7 +9,7 @@ metric can report unsupported on a particular device or SDK version.
 | Capability | NVIDIA | Moore Threads | MetaX | Iluvatar | Ascend | Cambricon |
 | --- | --- | --- | --- | --- | --- | --- |
 | Device name / PCI ID | H | I | M | I | M (chip name / BDF) | — |
-| Memory total / free | H | M | M | M | — | — |
+| Memory total / free | H | M | M | M | I (HBM, 1024² assumption; scope gated) | — |
 | Memory used ratio | H | M | M | M | I (type 6, scope gated) | — |
 | Generic compute utilization | H* | M | M | M | M (NPU overall) | — |
 | Generic memory-access utilization | H* | — | — | M | I (HBM bandwidth, scope gated) | — |

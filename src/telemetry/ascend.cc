@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <cstdint>
 #include <infini/rt.h>
 
@@ -183,12 +184,28 @@ QueryStatus QueryAscend(const Device& device, const MetricRequest* requests,
       }
 #endif
 #ifdef INFINI_RT_DCMI_HAS_HBM
-      else if (id == MetricId::kMemoryClock && dcmi.hbm) {
+      else if ((id == MetricId::kMemoryClock
+#ifdef INFINI_RT_DCMI_HAS_HBM_CAPACITY
+                || id == MetricId::kMemoryTotal || id == MetricId::kMemoryFree
+#endif
+                ) && dcmi.hbm) {
         if (!hbm_done) { hbm_done = true; hbm_rc = dcmi.hbm(card, chip, &hbm); hbm_time = Now(); }
         called = true; status = hbm_rc; result.observation_time_ns = hbm_time;
-        if (!status) {
+        if (!status && id == MetricId::kMemoryClock) {
           result.status = MetricStatus::kSuccess; result.type = ValueType::kUint64; result.uint64_value = hbm.freq;
         }
+#ifdef INFINI_RT_DCMI_HAS_HBM_CAPACITY
+        else if (!status) {
+          // DCMI calls these MB; interpret the capacity unit as 1024^2 bytes.
+          constexpr std::uint64_t kBytesPerUnit = 1024ULL * 1024ULL;
+          if (hbm.memory_size != 0 && hbm.memory_usage <= hbm.memory_size &&
+              hbm.memory_size <= std::numeric_limits<std::uint64_t>::max() / kBytesPerUnit) {
+            const auto units = id == MetricId::kMemoryTotal ? hbm.memory_size : hbm.memory_size - hbm.memory_usage;
+            result.status = MetricStatus::kSuccess; result.type = ValueType::kUint64;
+            result.uint64_value = static_cast<std::uint64_t>(units) * kBytesPerUnit;
+          }
+        }
+#endif
       }
 #endif
 #ifdef INFINI_RT_DCMI_HAS_CHIP_INFO

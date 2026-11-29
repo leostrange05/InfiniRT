@@ -4,6 +4,7 @@
 #include <dcmi_interface_api.h>
 
 #include <cstring>
+#include <limits>
 #include <string>
 
 using namespace infini::rt;
@@ -32,7 +33,14 @@ int Utilization(int, int, int type, unsigned* value) {
   return 0;
 }
 int Frequency(int, int, dcmi_freq_type type, unsigned* value) { if (type != TEST_FREQ_AICORE) return -1; *value = 900; return 0; }
-int Hbm(int, int, dcmi_hbm_info* info) { ++hbm_count; info->memory_size = 100; info->memory_usage = 97; info->freq = 800; return 0; }
+int Hbm(int, int, dcmi_hbm_info* info) {
+  ++hbm_count; info->memory_size = 100; info->memory_usage = 97; info->freq = 800;
+  if (mode == "hbm_zero") info->memory_size = 0;
+  if (mode == "hbm_overused") info->memory_usage = 101;
+  if (mode == "hbm_overflow") { info->memory_size = std::numeric_limits<std::uint64_t>::max(); info->memory_usage = 0; }
+  if (mode == "hbm_full") info->memory_usage = info->memory_size;
+  return mode == "hbm_failure" ? -7 : 0;
+}
 int Chip(int, int, dcmi_chip_info* info) { std::memcpy(info->chip_name, "Ascend", 7); return 0; }
 int Pcie(int, int, dcmi_pcie_info_all* info) { info->domain = 0; info->bdf_busid = 0x41; return 0; }
 }
@@ -57,7 +65,7 @@ void* dlsym(void*, const char* name) {
 int main(int argc, char** argv) {
   if (argc > 1) mode = argv[1];
   MetricRequest requests[] = {{MetricId::kPowerUsage}, {MetricId::kChipTemperature},
-                              {MetricId::kPowerUsage}, {MetricId::kMemoryFree}};
+                              {MetricId::kPowerUsage}, {MetricId::kMemoryReadThroughput}};
   MetricResult results[4]{};
   if (Query(Device{Device::Type::kAscend, 1}, requests, 4, results) != QueryStatus::kSuccess) return 1;
   if (mode == "scope") return results[0].status == MetricStatus::kDeviceUnmappable && power_count == 0 ? 0 : 13;
@@ -76,13 +84,26 @@ int main(int argc, char** argv) {
     return 7;
   MetricRequest extra[] = {{MetricId::kComputeUtilizationRatio}, {MetricId::kMemoryUsedRatio},
       {MetricId::kMemoryClock}, {MetricId::kDeviceName}, {MetricId::kPciBusId}, {MetricId::kCoreClock},
-      {MetricId::kMemoryUtilizationRatio}};
-  MetricResult extra_results[7]{};
-  if (Query(Device{Device::Type::kAscend, 1}, extra, 7, extra_results) != QueryStatus::kSuccess) return 9;
+      {MetricId::kMemoryUtilizationRatio}, {MetricId::kMemoryTotal}, {MetricId::kMemoryFree},
+      {MetricId::kMemoryFree}};
+  MetricResult extra_results[10]{};
+  if (Query(Device{Device::Type::kAscend, 1}, extra, 10, extra_results) != QueryStatus::kSuccess) return 9;
   if (mode == "bandwidth_scope") return extra_results[6].status == MetricStatus::kDeviceUnmappable &&
       extra_results[1].status == MetricStatus::kSuccess ? 0 : 14;
   if (mode == "bad_util") return extra_results[0].status == MetricStatus::kQueryFailed && extra_results[1].status == MetricStatus::kSuccess ? 0 : 10;
-  if (mode == "missing_hbm") return extra_results[2].status == MetricStatus::kNotSupported && extra_results[1].status == MetricStatus::kSuccess ? 0 : 11;
+  if (mode == "missing_hbm") return extra_results[2].status == MetricStatus::kNotSupported &&
+      extra_results[7].status == MetricStatus::kNotSupported && extra_results[1].status == MetricStatus::kSuccess ? 0 : 11;
+  if (mode == "hbm_zero" || mode == "hbm_overused" || mode == "hbm_overflow")
+    return extra_results[7].status == MetricStatus::kQueryFailed && extra_results[8].status == MetricStatus::kQueryFailed &&
+           extra_results[2].status == MetricStatus::kSuccess && hbm_count == 1 ? 0 : 15;
+  if (mode == "hbm_failure") return extra_results[7].status == MetricStatus::kQueryFailed &&
+      extra_results[8].backend_error == -7 && extra_results[0].status == MetricStatus::kSuccess && hbm_count == 1 ? 0 : 16;
+  if (mode == "hbm_full") return extra_results[8].status == MetricStatus::kSuccess && extra_results[8].uint64_value == 0 && hbm_count == 1 ? 0 : 17;
+  if (extra_results[7].status != MetricStatus::kSuccess || extra_results[7].uint64_value != 100ULL * 1024 * 1024 ||
+      extra_results[8].status != MetricStatus::kSuccess || extra_results[8].uint64_value != 3ULL * 1024 * 1024 ||
+      extra_results[9].uint64_value != extra_results[8].uint64_value ||
+      extra_results[2].observation_time_ns != extra_results[7].observation_time_ns ||
+      extra_results[7].observation_time_ns != extra_results[8].observation_time_ns) return 18;
   if (extra_results[0].status != MetricStatus::kSuccess || extra_results[0].double_value != 0 ||
       extra_results[1].double_value != 0.25 || extra_results[2].uint64_value != 800 || hbm_count != 1 ||
       std::strcmp(extra_results[3].string_value, "Ascend") || std::strcmp(extra_results[4].string_value, "0000:41:00.0") ||

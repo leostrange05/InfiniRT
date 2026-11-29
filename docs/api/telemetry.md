@@ -78,8 +78,8 @@ corresponding theoretical capacity; the supplied output did not include an
 independent `nvidia-smi -q` link-state comparison.
 
 CPU telemetry is unsupported. The preliminary Ascend DCMI adapter supports
-power, temperature, chip name, PCI ID, NPU utilization, HBM used ratio,
-HBM bandwidth utilization and frequencies, subject to SDK declarations and explicit scope gates; it has not been built with the target
+power, temperature, chip name, PCI ID, NPU utilization, HBM total/free, used
+ratio, HBM bandwidth utilization and frequencies, subject to SDK declarations and explicit scope gates; it has not been built with the target
 SDK or tested on hardware. See [Ascend investigation](telemetry-ascend-probe.md).
 Cambricon, Hygon, T-Head and Mars telemetry adapters are unimplemented. Preliminary MTML, MXSML and IXML adapters are present, but have
 not been built against their full vendor runtime SDKs or tested on hardware.

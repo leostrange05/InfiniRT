@@ -3,7 +3,7 @@
 A preliminary Ascend adapter has been written from published SDK documentation.
 Its current target is Atlas A2 / 910B with CANN 9.0, and it is unverified. Neither the adapter nor the independent
 [DCMI probe](../../examples/telemetry/ascend_dcmi_probe.cc)
-has yet been compiled with the target 310P SDK or run on the device.
+has yet been compiled with the target 910B / CANN 9.0 SDK or run on the device.
 The probe makes bounded, read-only queries with DCMI card/device IDs chosen explicitly
 by the operator; it does not set an ACL device, allocate device memory, launch
 work, synchronize, reset a device, or change global configuration. It loads the
@@ -16,7 +16,7 @@ InfiniRT build or installation and adds no dependency.
 The adapter implements `DeviceName` (chip name), `PciBusId` (DCMI BDF),
 `ComputeUtilizationRatio` (type 13), `MemoryUsedRatio` (type 6 HBM capacity
 utilization), `MemoryUtilizationRatio` (type 10 HBM bandwidth utilization),
-`MemoryClock`, `CoreClock`, power and temperature. Utilization values are
+`MemoryTotal`, `MemoryFree`, `MemoryClock`, `CoreClock`, power and temperature. Utilization values are
 integer percentages normalized to 0–1, with values above 100 rejected. Type 6
 is a vendor-reported, percentage-resolution capacity ratio; it need not equal
 a ratio independently calculated from byte values. Type 10 is memory bandwidth
@@ -40,19 +40,30 @@ confirming the process cannot run in such an environment. This option does not
 replace the whole-device gate, detect VM/container changes or guarantee that
 the SDK implements type 10. Do not enable either assertion for unknown scope.
 
-HBM total/free bytes remain unimplemented: the A2 DCMI reference labels total
-as MB but does not specify the unit of `memory_usage` or binary/decimal MB;
-total minus used is not a documented allocatable free-memory value. The CANN
-`aclrtGetMemInfo` query is explicitly tied to the calling thread's selected
-device, and cannot satisfy this API's independent explicit-device contract.
-The stricter `MemoryBandwidthUtilRatio` is not used because DCMI does not
-specify its capacity baseline. PCIe link generation, width, throughput and
-capacity remain unimplemented.
+HBM total and free are obtained from `dcmi_get_device_hbm_info`: total is
+`memory_size * 1024^2`, and free is `(memory_size - memory_usage) * 1024^2`
+bytes. The public A2 document calls the size unit MB; this implementation
+adopts a binary 1024^2 convention consistent with nvtop. The vendor document
+does not explicitly define the binary multiplier. The `memory_usage` unit is
+not stated there; Ascend MSPTI uses `memory_usage / memory_size`. Both the
+unit interpretation and device-level scope require validation against the
+actual 910B / CANN 9.0 SDK and `npu-smi`. Free is the device-level capacity
+difference, not a guarantee of Runtime allocatable memory. Total zero, used
+above total, and conversion overflow return `kQueryFailed`. The same HBM call
+is reused for total, free, and frequency within one query; invalid capacity
+values do not invalidate a successfully queried frequency.
+
+The CANN `aclrtGetMemInfo` query is explicitly tied to the calling thread's
+selected device, and is not used by this API. The stricter
+`MemoryBandwidthUtilRatio` is not used because DCMI does not specify its
+capacity baseline. PCIe link generation, width, throughput and capacity remain
+unimplemented.
 
 Sources: [A2 DCMI HBM](https://www.hiascend.com/doc_center/source/zh/HDK/2610/A2/A2DCMI/dcmi_050.html),
 [A2 DCMI utilization](https://www.hiascend.com/doc_center/source/zh/HDK/2610/A2/A2DCMI/dcmi_055.html),
 [ACL user/logical mapping](https://www.hiascend.com/document/detail/zh/canncommercial/900/API/runtimeapi/aclcppdevg_03_0051.html),
-[Ascend MSPTI definitions](https://github.com/Ascend/mspti/blob/master/csrc/include/mspti_pm_sampling.h).
+[Ascend MSPTI definitions](https://github.com/Ascend/mspti/blob/master/csrc/include/mspti_pm_sampling.h),
+[nvtop Ascend implementation](https://github.com/Syllo/nvtop/blob/master/src/extract_gpuinfo_ascend.c).
 
 ## Current architecture and mapping
 
@@ -61,8 +72,8 @@ Sources: [A2 DCMI HBM](https://www.hiascend.com/doc_center/source/zh/HDK/2610/A2
 `aclrtGetDeviceCount` and currently returns unsupported from `MemGetInfo`.
 Telemetry dispatch has an optional DCMI adapter. In addition to power and
 temperature, it provides chip name, PCI BDF, NPU utilization, HBM capacity used
-ratio, HBM bandwidth utilization, HBM frequency and AI Core frequency when SDK declarations and runtime
-symbols are present. Other metrics return `kNotImplemented`.
+ratio, HBM total/free, HBM bandwidth utilization, HBM frequency and AI Core
+frequency when SDK declarations and runtime symbols are present. Other metrics return `kNotImplemented`.
 No Runtime or CRTP change is needed for this adapter.
 
 The adapter is compiled only if the installed ACL and DCMI headers declare all
@@ -105,7 +116,7 @@ lead, not evidence of 310P support or identical container semantics.
 | --- | --- | --- |
 | Device count and identity mapping | ACL `aclrtGetDeviceCount`, ID mapping APIs; DCMI `dcmi_get_device_logic_id` | SDK/version and namespace mapping require target validation |
 | Name and unique identifier | DCMI chip/board identifiers | Chip name implemented; UUID not implemented; target scope requires validation |
-| Memory total/free | DCMI `dcmi_get_device_memory_info_v3` | Optional Probe; different product docs describe available memory and large pages. Verify 310P units, memory scope and semantics before mapping to V1 |
+| Memory total/free | DCMI `dcmi_get_device_hbm_info` | Implemented with binary MB assumption; 910B SDK and hardware validation pending |
 | Compute activity | DCMI `dcmi_get_device_utilization_rate`, ACL `aclrtGetDeviceUtilizationRate` | Probe requests DCMI types 2, 13 as raw values. AI Core occupancy is not automatically equivalent to NVML time with kernel execution; ACL reports separate cube/vector/AI CPU utilization |
 | Memory utilization | DCMI utilization types 1 and 5 | Raw diagnostics only: capacity use and memory bandwidth are not memory read/write active time |
 | PCIe throughput/capacity | DCMI `dcmi_get_pcie_link_bandwidth_info`, device PCIe information | Documented for some products, support and statistics for 310P not verified |

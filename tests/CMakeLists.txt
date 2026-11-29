@@ -209,11 +209,11 @@ target_include_directories(test_telemetry_ascend_mock PRIVATE
     ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/generated/include)
 target_compile_definitions(test_telemetry_ascend_mock PRIVATE
     WITH_ASCEND=1 INFINI_RT_HAS_ASCEND_DCMI=1 INFINI_RT_DCMI_HAS_UTILIZATION=1
-    INFINI_RT_DCMI_HAS_HBM=1 INFINI_RT_DCMI_HAS_CHIP_INFO=1 INFINI_RT_DCMI_HAS_PCIE_INFO=1 INFINI_RT_DCMI_HAS_FREQUENCY=1
+    INFINI_RT_DCMI_HAS_HBM=1 INFINI_RT_DCMI_HAS_HBM_CAPACITY=1 INFINI_RT_DCMI_HAS_CHIP_INFO=1 INFINI_RT_DCMI_HAS_PCIE_INFO=1 INFINI_RT_DCMI_HAS_FREQUENCY=1
     INFINI_RT_ASCEND_WHOLE_DEVICE_CONFIRMED=1 INFINI_RT_ASCEND_HBM_BANDWIDTH_SCOPE_CONFIRMED=1)
 target_compile_features(test_telemetry_ascend_mock PRIVATE cxx_std_17)
 add_test(NAME test_telemetry_ascend_mock COMMAND test_telemetry_ascend_mock)
-foreach(_case missing mismatch missing_power tempfail bad_util missing_hbm)
+foreach(_case missing mismatch missing_power tempfail bad_util missing_hbm hbm_zero hbm_overused hbm_overflow hbm_full hbm_failure)
     add_test(NAME test_telemetry_ascend_${_case} COMMAND test_telemetry_ascend_mock ${_case})
 endforeach()
 foreach(_gate whole bandwidth)
@@ -225,7 +225,7 @@ foreach(_gate whole bandwidth)
     target_compile_features(test_telemetry_ascend_${_gate}_scope PRIVATE cxx_std_17)
     target_compile_definitions(test_telemetry_ascend_${_gate}_scope PRIVATE
         WITH_ASCEND=1 INFINI_RT_HAS_ASCEND_DCMI=1 INFINI_RT_DCMI_HAS_UTILIZATION=1
-        INFINI_RT_DCMI_HAS_HBM=1 INFINI_RT_DCMI_HAS_CHIP_INFO=1 INFINI_RT_DCMI_HAS_PCIE_INFO=1
+        INFINI_RT_DCMI_HAS_HBM=1 INFINI_RT_DCMI_HAS_HBM_CAPACITY=1 INFINI_RT_DCMI_HAS_CHIP_INFO=1 INFINI_RT_DCMI_HAS_PCIE_INFO=1
         INFINI_RT_DCMI_HAS_FREQUENCY=1)
     if(_gate STREQUAL "bandwidth")
         target_compile_definitions(test_telemetry_ascend_${_gate}_scope PRIVATE INFINI_RT_ASCEND_WHOLE_DEVICE_CONFIRMED=1)

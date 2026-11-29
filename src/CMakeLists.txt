@@ -362,6 +362,9 @@ int main() { using F=decltype(&dcmi_get_device_frequency); auto t=static_cast<en
         unset(INFINI_RT_DCMI_HAS_HBM CACHE)
         check_cxx_source_compiles("#include <dcmi_interface_api.h>
 int main() { struct dcmi_hbm_info h{}; (void)h.freq; using F=decltype(&dcmi_get_device_hbm_info); return sizeof(F)==0; }" INFINI_RT_DCMI_HAS_HBM)
+        unset(INFINI_RT_DCMI_HAS_HBM_CAPACITY CACHE)
+        check_cxx_source_compiles("#include <dcmi_interface_api.h>
+int main() { struct dcmi_hbm_info h{}; (void)h.memory_size; (void)h.memory_usage; return 0; }" INFINI_RT_DCMI_HAS_HBM_CAPACITY)
         unset(INFINI_RT_DCMI_HAS_CHIP_INFO CACHE)
         check_cxx_source_compiles("#include <dcmi_interface_api.h>
 int main() { struct dcmi_chip_info c{}; (void)c.chip_name; using F=decltype(&dcmi_get_device_chip_info); return sizeof(F)==0; }" INFINI_RT_DCMI_HAS_CHIP_INFO)
@@ -379,7 +382,7 @@ int main() { struct dcmi_pcie_info_all p{}; (void)p.domain; (void)p.bdf_busid; (
             if(INFINI_RT_ASCEND_HBM_BANDWIDTH_SCOPE_CONFIRMED)
                 target_compile_definitions(infinirt PRIVATE INFINI_RT_ASCEND_HBM_BANDWIDTH_SCOPE_CONFIRMED=1)
             endif()
-            foreach(_optional UTILIZATION FREQUENCY HBM CHIP_INFO PCIE_INFO)
+            foreach(_optional UTILIZATION FREQUENCY HBM HBM_CAPACITY CHIP_INFO PCIE_INFO)
                 if(INFINI_RT_DCMI_HAS_${_optional})
                     target_compile_definitions(infinirt PRIVATE INFINI_RT_DCMI_HAS_${_optional}=1)
                 endif()
