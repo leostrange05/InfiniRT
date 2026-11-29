@@ -22,15 +22,17 @@ runtime and real GPU. Mock coverage does not prove SDK or device compatibility.
 | Memory total, free, used ratio | P*: total and used; free = total − used | P*: byte-valued memory structure | P*: byte-valued memory structure |
 | Device compute active ratio | —: MTML describes graphics-core utilization, but not its statistical meaning | —: extension does not document measurement semantics | —: binding header contains NVIDIA-specific text; actual semantics not established |
 | Memory access active ratio | —: MTML memory utilization is ambiguous | —: extension does not specify time vs. capacity | —: actual statistics not established |
+| Generic compute utilization | P*: `mtmlGpuGetUtilization`, graphics core including compute workloads | P*: `mxSmlExDeviceGetUtilization.gpu` | P*: `nvmlDeviceGetUtilizationRates.gpu` |
+| Generic memory access utilization | —: cannot exclude capacity occupancy | —: cannot distinguish capacity usage from access activity | P*: `nvmlDeviceGetUtilizationRates.memory`, vendor binding describes read/write activity |
 | Power usage | P*, mW / 1000 | P*, mW / 1000 | P*, according to IXML binding's mW declaration |
 | Chip temperature | P, nonnegative integer °C | P, °C | P, °C according to binding |
 | Core and memory clocks | P, MHz | P, MHz | P, MHz according to binding |
 | Current PCIe generation and width | P / P | P / P, from documented GT/s and lanes | P / P |
 | PCIe encoded link capacity | P*, Gen 1–5 | P*, Gen 1–5 | P*, Gen 1–5 |
-| PCIe TX/RX and ratios | — | — | — |
+| PCIe TX/RX and ratios | —: no documented MTML throughput API found | —: KBytes/s decimal/binary convention and direction scope not resolved | P*: IXML KB/s × 1000; direction and unit require real SDK/device confirmation |
 | Other metrics | — | — | — |
 | Public management header used offline | MTML 2.2.0 | MXSML 2.3.1 and extension in `go-mxsml` | `go-ixml/pkg/ixml/api.h` |
-| Mock coverage | identity mismatch, virtual/MPC rejection, memory/zero ratio, missing symbol/library, invalid data, power, concurrency | identity, virtual-mode rejection, memory reuse, missing symbol/library, invalid data, power, concurrency | identity mismatch, scope gate, memory reuse, missing symbol/library, invalid data, power, concurrency |
+| Mock coverage | identity mismatch, virtual/MPC rejection, memory/zero ratio, compute utilization, missing symbol/library, invalid data, power, concurrency | identity, virtual-mode rejection, memory reuse, compute utilization, missing symbol/library, invalid data, power, concurrency | identity mismatch, scope gate, compute/memory utilization, PCIe throughput/ratio, memory reuse, missing symbol/library, invalid data, power, concurrency |
 | Full vendor SDK build / hardware | no / no | no / no | no / no |
 
 The provisional Moore memory ratio is `used / total`; this equals
@@ -39,14 +41,27 @@ includes all reservations. Total and used are separate calls, not an atomic
 snapshot. A used value greater than total is rejected. The observed software
 timestamp is set; actual hardware sample time and window remain unknown.
 
-The official headers document PCIe counters but do not sufficiently establish
-the relevant throughput unit convention or scope across these SDK versions.
+The IXML public binding declares `nvmlDeviceGetPcieThroughput` in KB/s. The
+implementation applies decimal SI kilo (1000 B/KB), as for the existing NVIDIA
+path. The official ix-exporter describes TX/RX in KB/s including packet header
+and payload, but obtains those values via ixDCGM rather than that IXML call;
+it does not prove the runtime IXML implementation uses identical counting or
+direction semantics. The hardware sample time and IXML aggregation window remain
+unknown and are recorded as zero, not inferred from NVIDIA's documentation.
+The ratio divides the reported throughput by encoded theoretical link capacity;
+it is not measured bus busy time or guaranteed remaining bandwidth. Actual
+SDK/device behavior requires verification.
+
+The MetaX headers do not sufficiently establish the relevant throughput unit
+convention or direction scope across SDK versions.
 Link capacity uses the current generation and lane count, standard line encoding,
 and excludes protocol overhead. No throughput is manufactured from uncertain units, and
 graphics/memory utilization is not substituted for the defined active-time
-metrics. The MetaX base header calls its PCIe result `MBytes/s` but does not
-resolve the decimal/binary convention. Vendor-specific semantics and support
-must be confirmed before implementing those metrics.
+metrics. The MetaX base header calls its PCIe result `MBytes/s`, and its
+extension calls it `KBytes/s`, but neither resolves the decimal/binary
+convention or spells out device-relative direction. Vendor-specific semantics
+and support must be confirmed before implementing those metrics. The public
+MTML 2.2 header examined does not declare a PCIe throughput interface.
 
 ## Identity and constraints
 
@@ -83,15 +98,32 @@ Calls using the same mapped management handle are serialized. Whether the
 management libraries permit concurrent calls on different handles still needs
 confirmation on the target SDK and driver.
 
+For `ComputeUtilizationRatio`, MTML describes graphic-core utilization; its
+opaque GPU type serves graphics and compute, so mixed workloads can contribute.
+MXSML exposes a GPU field but does not specify its sampling method or window.
+IXML's published binding documents a GPU utilization field but contains copied
+NVIDIA-specific language; exact Iluvatar behavior remains unverified. None of
+these is occupancy, achieved FLOPS, or a promise of remaining capacity. IXML
+documents its memory field as activity while device memory is read or written;
+the exact hardware sampling method and window are not confirmed. Do not equate
+it with measured byte bandwidth or memory capacity use. MXSML and MTML memory
+utilization are intentionally not mapped to the generic access metric until
+their meanings are distinguishable from memory capacity consumption.
+
 Primary sources: [MTML bindings and header](https://github.com/MooreThreads/mthreads-ml-py),
 [MUSA Runtime reference](https://docs.mthreads.com/musa-sdk/version-5.1.0/libraries/core_api/runtime_api_reference/),
 [MetaX management bindings](https://github.com/MetaX-MACA/go-mxsml),
 [MetaX Runtime guide](https://developer.metax-tech.com/api/client/document/preview/463/C500_RuntimeAPIProgrammingGuide_CN.html),
 [Iluvatar IXML bindings](https://github.com/Deep-Spark/go-ixml), and
+[Iluvatar exporter metrics](https://github.com/Deep-Spark/ix-exporter/blob/master/etc/metrics.yaml),
 [InfiniCore platform overview](https://github.com/InfiniTensor/InfiniCore) and
 [InfiniRT backend requirements](https://github.com/InfiniTensor/InfiniRT/blob/master/docs/backends.md).
 The referenced InfiniRT backend page identifies the toolchains and build
 options but does not state validated SDK versions for these three platforms.
+The offline source review used MooreThreads/mthreads-ml-py `6c248cc`,
+MetaX-MACA/go-mxsml `a68fdda`, Deep-Spark/go-ixml `aad19e4`, and
+Deep-Spark/ix-exporter `7f169d7`; these revisions are evidence, not required
+versions of the vendor runtime.
 The public IXML binding reports compatibility with IX driver 4.2.0; this is
 not a claim that the laboratory system uses that version. Runtime backend
 availability does not establish telemetry compatibility.

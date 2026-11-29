@@ -23,6 +23,13 @@ enum class MetricId : std::uint32_t {
   kMemoryWriteThroughput = 25, kPcieTxBandwidthRatio = 26,
   kPcieRxBandwidthRatio = 27, kNvlinkTxThroughput = 28,
   kNvlinkRxThroughput = 29,
+  // Vendor-reported device or principal compute-engine utilization, 0–1.
+  // The engine and sampling semantics are backend-specific; this is not
+  // occupancy, achieved FLOPS, or a measure of remaining compute capacity.
+  kComputeUtilizationRatio = 30,
+  // Vendor-reported memory-access activity/resource utilization, 0–1.
+  // Never use this for memory capacity consumption or inferred byte throughput.
+  kMemoryUtilizationRatio = 31,
 };
 enum class QueryStatus : std::uint32_t {
   kSuccess = 0, kInvalidArgument = 1, kInvalidDevice = 2, kError = 3,

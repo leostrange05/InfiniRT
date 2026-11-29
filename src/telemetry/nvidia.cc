@@ -257,13 +257,25 @@ class Batch {
       else Double(MetricId::kMemoryUsedRatio, mem.total ? double(mem.total - mem.free) / double(mem.total) : 0.0);
       return;
     }
-    if (id == MetricId::kComputeActiveRatio || id == MetricId::kMemoryActiveRatio) {
+    if (id == MetricId::kComputeActiveRatio || id == MetricId::kMemoryActiveRatio ||
+        id == MetricId::kComputeUtilizationRatio || id == MetricId::kMemoryUtilizationRatio) {
       nvmlUtilization_t util{};
       auto s = nvml_.utilization ? nvml_.utilization(device_, &util) : NVML_ERROR_FUNCTION_NOT_FOUND;
       auto t = Now();
       Set(MetricId::kComputeActiveRatio, s, t); Set(MetricId::kMemoryActiveRatio, s, t);
+      Set(MetricId::kComputeUtilizationRatio, s, t); Set(MetricId::kMemoryUtilizationRatio, s, t);
+      if (s == NVML_SUCCESS && util.gpu > 100) {
+        results_[static_cast<unsigned>(MetricId::kComputeActiveRatio)].status = MetricStatus::kQueryFailed;
+        results_[static_cast<unsigned>(MetricId::kComputeUtilizationRatio)].status = MetricStatus::kQueryFailed;
+      }
+      if (s == NVML_SUCCESS && util.memory > 100) {
+        results_[static_cast<unsigned>(MetricId::kMemoryActiveRatio)].status = MetricStatus::kQueryFailed;
+        results_[static_cast<unsigned>(MetricId::kMemoryUtilizationRatio)].status = MetricStatus::kQueryFailed;
+      }
       Double(MetricId::kComputeActiveRatio, util.gpu / 100.0);
-      Double(MetricId::kMemoryActiveRatio, util.memory / 100.0); return;
+      Double(MetricId::kComputeUtilizationRatio, util.gpu / 100.0);
+      Double(MetricId::kMemoryActiveRatio, util.memory / 100.0);
+      Double(MetricId::kMemoryUtilizationRatio, util.memory / 100.0); return;
     }
     if (id == MetricId::kDeviceName || id == MetricId::kDeviceUuid) {
       char text[128]{};
@@ -297,7 +309,7 @@ class Batch {
   const char* bus_;
   std::uint64_t bus_observation_time_ns_;
   static constexpr std::size_t kCacheSize =
-      static_cast<std::size_t>(MetricId::kPcieRxBandwidthRatio) + 1;
+      static_cast<std::size_t>(MetricId::kMemoryUtilizationRatio) + 1;
   std::array<bool, kCacheSize> done_{};
   std::array<MetricResult, kCacheSize> results_{};
 };

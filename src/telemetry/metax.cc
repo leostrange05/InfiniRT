@@ -41,6 +41,9 @@ struct Mxsml {
   decltype(&mxSmlExGetPowerUsage) power{};
   decltype(&mxSmlExDeviceGetTemperature) temperature{};
   decltype(&mxSmlExDeviceGetClockInfo) clock{};
+#ifdef INFINI_RT_MXSML_HAS_UTILIZATION
+  decltype(&mxSmlExDeviceGetUtilization) utilization{};
+#endif
   std::mutex mutex; std::map<int, Mapping> devices;
   Mxsml() {
     so = dlopen("libmxsml.so", RTLD_NOW | RTLD_LOCAL);
@@ -51,6 +54,9 @@ struct Mxsml {
     LOAD(uuid, "mxSmlExDeviceGetUUID"); LOAD(name, "mxSmlExDeviceGetName");
     LOAD(memory, "mxSmlExDeviceGetMemoryInfo"); LOAD(power, "mxSmlExGetPowerUsage");
     LOAD(temperature, "mxSmlExDeviceGetTemperature"); LOAD(clock, "mxSmlExDeviceGetClockInfo");
+#ifdef INFINI_RT_MXSML_HAS_UTILIZATION
+    LOAD(utilization, "mxSmlExDeviceGetUtilization");
+#endif
 #undef LOAD
     if (!init || !ex_init) return;
     auto basic = init(); error = static_cast<int>(basic);
@@ -104,7 +110,7 @@ bool Supported(MetricId id) {
     case MetricId::kMemoryTotal: case MetricId::kMemoryFree: case MetricId::kMemoryUsedRatio:
     case MetricId::kCoreClock: case MetricId::kMemoryClock: case MetricId::kPowerUsage:
     case MetricId::kChipTemperature: case MetricId::kPcieLinkGeneration: case MetricId::kPcieLinkWidth:
-    case MetricId::kPcieLinkPayloadCapacity: return true;
+    case MetricId::kPcieLinkPayloadCapacity: case MetricId::kComputeUtilizationRatio: return true;
     default: return false;
   }
 }
@@ -128,7 +134,8 @@ QueryStatus QueryMetax(const Device& device, const MetricRequest* requests, std:
   }
   // Serialize calls on the same handle until the vendor's thread contract is verified.
   std::lock_guard<std::mutex> query_lock(*map.query_mutex);
-  std::array<MetricResult, 30> cache{}; std::array<bool, 30> done{};
+  constexpr auto kCacheSize = static_cast<std::size_t>(MetricId::kMemoryUtilizationRatio) + 1;
+  std::array<MetricResult, kCacheSize> cache{}; std::array<bool, kCacheSize> done{};
   bool memory_done = false; mxSmlExMemory_t memory{};
   mxSmlExReturn_t memory_status = MXSMLEX_ERROR_FUNCTION_NOT_FOUND; std::uint64_t memory_time = 0;
   bool pci_done = false; mxSmlPcieInfo_t pci{}; mxSmlReturn_t pci_status = MXSML_OperationNotSupport; std::uint64_t pci_time = 0;
@@ -172,6 +179,13 @@ QueryStatus QueryMetax(const Device& device, const MetricRequest* requests, std:
         rc = memory_status;
       }
       else if (id == MetricId::kPowerUsage) rc = lib.power ? lib.power(map.device, &value) : rc;
+      else if (id == MetricId::kComputeUtilizationRatio) {
+#ifdef INFINI_RT_MXSML_HAS_UTILIZATION
+        mxSmlExUtilization_t util{};
+        rc = lib.utilization ? lib.utilization(map.device, &util) : rc;
+        value = util.gpu;
+#endif
+      }
       else if (id == MetricId::kChipTemperature) rc = lib.temperature ? lib.temperature(map.device, MXSMLEX_TEMPERATURE_GPU, &value) : rc;
       else if (id == MetricId::kCoreClock || id == MetricId::kMemoryClock)
         rc = lib.clock ? lib.clock(map.device, id == MetricId::kCoreClock ? MXSMLEX_CLOCK_SM : MXSMLEX_CLOCK_MEM, &value) : rc;
@@ -180,6 +194,9 @@ QueryStatus QueryMetax(const Device& device, const MetricRequest* requests, std:
       if (id == MetricId::kMemoryTotal || id == MetricId::kMemoryFree || id == MetricId::kMemoryUsedRatio)
         out.observation_time_ns = memory_time;
       if (rc == MXSMLEX_SUCCESS) {
+        if (id == MetricId::kComputeUtilizationRatio && value > 100) {
+          out.status = MetricStatus::kQueryFailed; results[i] = out; continue;
+        }
         if ((id == MetricId::kMemoryTotal || id == MetricId::kMemoryFree || id == MetricId::kMemoryUsedRatio) &&
             (memory.total == 0 || memory.free > memory.total)) {
           out.status = MetricStatus::kQueryFailed;
@@ -191,7 +208,9 @@ QueryStatus QueryMetax(const Device& device, const MetricRequest* requests, std:
         } else if (id == MetricId::kMemoryUsedRatio) {
           if (!memory.total || memory.free > memory.total) out.status = MetricStatus::kQueryFailed;
           else { out.type = ValueType::kDouble; out.double_value = double(memory.total - memory.free) / memory.total; }
-        } else if (id == MetricId::kPowerUsage) { out.type = ValueType::kDouble; out.double_value = value / 1000.0; }
+        } else if (id == MetricId::kPowerUsage || id == MetricId::kComputeUtilizationRatio) {
+          out.type = ValueType::kDouble; out.double_value = id == MetricId::kPowerUsage ? value / 1000.0 : value / 100.0;
+        }
         else { out.type = ValueType::kUint64; out.uint64_value = id == MetricId::kMemoryTotal ? memory.total : id == MetricId::kMemoryFree ? memory.free : value; }
       }
     }

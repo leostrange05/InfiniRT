@@ -56,7 +56,8 @@ bool Known(MetricId id) {
     case MetricId::kMemoryBandwidthUtilRatio: case MetricId::kMemoryReadThroughput:
     case MetricId::kMemoryWriteThroughput: case MetricId::kPcieTxBandwidthRatio:
     case MetricId::kPcieRxBandwidthRatio: case MetricId::kNvlinkTxThroughput:
-    case MetricId::kNvlinkRxThroughput: return true;
+    case MetricId::kNvlinkRxThroughput: case MetricId::kComputeUtilizationRatio:
+    case MetricId::kMemoryUtilizationRatio: return true;
   }
   return false;
 }
@@ -77,7 +78,12 @@ bool VendorCandidate(Device::Type type, MetricId id) {
     case MetricId::kCoreClock: case MetricId::kMemoryClock: case MetricId::kPowerUsage:
     case MetricId::kChipTemperature: case MetricId::kPcieLinkGeneration:
     case MetricId::kPcieLinkWidth: case MetricId::kPcieLinkPayloadCapacity:
+    case MetricId::kComputeUtilizationRatio:
       return type == Device::Type::kMoore || type == Device::Type::kMetax || type == Device::Type::kIluvatar;
+    case MetricId::kMemoryUtilizationRatio: return type == Device::Type::kIluvatar;
+    case MetricId::kPcieTxThroughput: case MetricId::kPcieRxThroughput:
+    case MetricId::kPcieTxBandwidthRatio: case MetricId::kPcieRxBandwidthRatio:
+      return type == Device::Type::kIluvatar;
     default: return false;
   }
 }

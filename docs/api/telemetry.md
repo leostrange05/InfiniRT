@@ -51,6 +51,8 @@ in a fixed 128-byte buffer. The supported NVML name and UUID fit this buffer.
 | MemoryUsedRatio | double, ratio | `(total - free) / total`; may include driver reservations |
 | ComputeActiveRatio | double, ratio | Fraction of the NVML sample period with at least one kernel executing; not SM occupancy or remaining FLOPS |
 | MemoryActiveRatio | double, ratio | Fraction of the NVML sample period with global memory read/write activity; not memory bandwidth utilization |
+| ComputeUtilizationRatio | double, ratio | Vendor-reported device or primary compute-engine utilization. Backends need not use identical sampling; not occupancy, FLOPS utilization, or guaranteed remaining capacity |
+| MemoryUtilizationRatio | double, ratio | Vendor-reported memory-access activity/resource utilization, not memory capacity use or bytes/s |
 | CoreClock, MemoryClock | uint64, MHz | SM and memory clock frequency |
 | PowerUsage, PowerLimit | double, W | NVML GPU power usage and power management limit |
 | ChipTemperature | uint64, degrees C | GPU temperature |
@@ -102,6 +104,10 @@ See [NVML device queries](https://docs.nvidia.com/deploy/nvml-api/latest/api/gro
 and its [change log](https://docs.nvidia.com/deploy/nvml-api/620/change-log.html),
 and [NVIDIA's monitoring example](https://github.com/NVIDIA/gpu-monitoring-tools/blob/master/bindings/go/nvml/nvml.go).
 The throughput and ratios are implemented but not yet built or tested on A100.
+On NVIDIA, the two new utilization metrics reuse the same NVML call and sample as
+`ComputeActiveRatio` and `MemoryActiveRatio`. Raw percentages above 100 fail
+independently; zero remains valid. For other backends, see the
+[per-vendor metric matrix](telemetry-three-vendor-validation.md).
 No HBM bandwidth, occupancy, Tensor Core or NVLink throughput is implemented.
 See [validation and performance tools](telemetry-validation.md) for the opt-in
 PCIe consistency experiment and low-overhead telemetry latency benchmark.

@@ -23,6 +23,7 @@ bool link_permission = false;
 bool pcie_missing = false;
 bool pcie_permission = false;
 bool pcie_zero = false;
+bool bad_utilization = false;
 unsigned int link_generation = 4;
 unsigned int link_width = 16;
 std::atomic<int> memory_calls{0}, utilization_calls{0}, name_calls{0}, init_calls{0};
@@ -55,7 +56,7 @@ nvmlReturn_t nvmlDeviceGetMigMode(nvmlDevice_t, unsigned int* current, unsigned 
 }
 nvmlReturn_t nvmlDeviceGetName(nvmlDevice_t, char* out, unsigned int n) { ++name_calls; std::snprintf(out, n, "fake GPU"); return NVML_SUCCESS; }
 nvmlReturn_t nvmlDeviceGetMemoryInfo(nvmlDevice_t, nvmlMemory_t* m) { ++memory_calls; *m = {1000, 1000, 0}; return NVML_SUCCESS; }
-nvmlReturn_t nvmlDeviceGetUtilizationRates(nvmlDevice_t, nvmlUtilization_t* u) { ++utilization_calls; *u = {0, 75}; return NVML_SUCCESS; }
+nvmlReturn_t nvmlDeviceGetUtilizationRates(nvmlDevice_t, nvmlUtilization_t* u) { ++utilization_calls; *u = {bad_utilization ? 101u : 0u, 75}; return NVML_SUCCESS; }
 nvmlReturn_t nvmlDeviceGetClockInfo(nvmlDevice_t, nvmlClockType_t, unsigned int*) { return NVML_ERROR_NO_PERMISSION; }
 nvmlReturn_t nvmlDeviceGetCurrPcieLinkGeneration(nvmlDevice_t, unsigned int* value) {
   ++link_gen_calls; *value = link_generation;
@@ -107,6 +108,7 @@ int main(int argc, char** argv) {
   pcie_missing = mode == "pcie-missing";
   pcie_permission = mode == "pcie-permission";
   pcie_zero = mode == "pcie-zero";
+  bad_utilization = mode == "bad-util";
   if (mode == "link-gen1") link_generation = 1;
   if (mode == "link-gen2") link_generation = 2;
   if (mode == "link-gen3") link_generation = 3;
@@ -139,9 +141,10 @@ int main(int argc, char** argv) {
   MetricRequest req[] = {{MetricId::kMemoryTotal}, {MetricId::kMemoryFree}, {MetricId::kMemoryUsedRatio},
       {MetricId::kComputeActiveRatio}, {MetricId::kMemoryActiveRatio}, {MetricId::kMemoryFree},
       {MetricId::kCoreClock}, {MetricId::kChipTemperature}, {MetricId::kPowerLimit},
-      {MetricId::kPowerUsage}, {MetricId::kPcieTxThroughput}, {static_cast<MetricId>(999)}};
-  MetricResult out[12];
-  auto q = Query(gpu, req, 12, out);
+      {MetricId::kPowerUsage}, {MetricId::kPcieTxThroughput}, {static_cast<MetricId>(999)},
+      {MetricId::kComputeUtilizationRatio}, {MetricId::kMemoryUtilizationRatio}};
+  MetricResult out[14];
+  auto q = Query(gpu, req, 14, out);
   t.Expect(q == QueryStatus::kSuccess, "query status");
   t.Expect(out[11].status == MetricStatus::kNotSupported, "unknown metric");
   if (missing_library) {
@@ -166,10 +169,20 @@ int main(int argc, char** argv) {
     return t.ExitCode();
   }
   t.Expect(init_calls == 1 && memory_calls == 1 && utilization_calls == 1 && name_calls == 0, "batch call reuse");
+  if (bad_utilization) {
+    t.Expect(out[3].status == MetricStatus::kQueryFailed && out[12].status == MetricStatus::kQueryFailed,
+             "invalid compute utilization");
+    t.Expect(out[13].status == MetricStatus::kSuccess && out[13].double_value == 0.75,
+             "memory utilization remains available");
+    return t.ExitCode();
+  }
   t.Expect(out[0].uint64_value == 1000 && out[1].uint64_value == 1000, "memory");
   t.Expect(out[2].status == MetricStatus::kSuccess && out[2].double_value == 0, "zero used ratio");
   t.Expect(out[3].status == MetricStatus::kSuccess && out[3].double_value == 0, "zero activity");
   t.Expect(out[4].double_value == 0.75, "activity conversion");
+  t.Expect(out[12].status == MetricStatus::kSuccess && out[12].double_value == 0.0 &&
+           out[13].status == MetricStatus::kSuccess && out[13].double_value == 0.75 &&
+           out[12].observation_time_ns == out[13].observation_time_ns, "generic utilization and shared sample");
   t.Expect(out[0].observation_time_ns == out[1].observation_time_ns && out[0].observation_time_ns != 0, "shared timestamp");
   t.Expect(out[0].hardware_sample_time_ns == 0 && out[0].sampling_window_ns == 0, "unknown sample time");
   t.Expect(out[6].status == MetricStatus::kPermissionDenied && out[7].status == MetricStatus::kQueryFailed, "partial failure");
@@ -195,7 +208,7 @@ int main(int argc, char** argv) {
            "cached PCI observation time");
   t.Expect(properties_calls == 1 && bus_calls == 1 && handle_calls == 1,
            "cached mapping avoids repeated CUDA and NVML lookups");
-  MetricRequest unknown[] = {{static_cast<MetricId>(0)}, {static_cast<MetricId>(30)},
+  MetricRequest unknown[] = {{static_cast<MetricId>(0)}, {static_cast<MetricId>(32)},
                              {static_cast<MetricId>(std::numeric_limits<std::uint32_t>::max())}};
   MetricResult unknown_results[3]{};
   t.Expect(Query(gpu, unknown, 3, unknown_results) == QueryStatus::kSuccess &&

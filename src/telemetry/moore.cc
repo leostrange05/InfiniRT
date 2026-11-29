@@ -60,6 +60,9 @@ struct Mtml {
   decltype(&mtmlDeviceInitGpu) gpu{};
   decltype(&mtmlGpuGetTemperature) temperature{};
   decltype(&mtmlGpuGetClock) core_clock{};
+#ifdef INFINI_RT_MTML_HAS_UTILIZATION
+  decltype(&mtmlGpuGetUtilization) utilization{};
+#endif
   decltype(&mtmlDeviceInitMemory) memory{};
   decltype(&mtmlMemoryGetTotal) total{};
   decltype(&mtmlMemoryGetUsed) used{};
@@ -77,6 +80,9 @@ struct Mtml {
     LOAD(name, "mtmlDeviceGetName"); LOAD(power, "mtmlDeviceGetPowerUsage");
     LOAD(gpu, "mtmlDeviceInitGpu"); LOAD(temperature, "mtmlGpuGetTemperature");
     LOAD(core_clock, "mtmlGpuGetClock"); LOAD(memory, "mtmlDeviceInitMemory");
+#ifdef INFINI_RT_MTML_HAS_UTILIZATION
+    LOAD(utilization, "mtmlGpuGetUtilization");
+#endif
     LOAD(total, "mtmlMemoryGetTotal"); LOAD(used, "mtmlMemoryGetUsed");
     LOAD(memory_clock, "mtmlMemoryGetClock");
 #undef LOAD
@@ -153,7 +159,7 @@ bool Supported(MetricId id) {
     case MetricId::kMemoryTotal: case MetricId::kMemoryFree: case MetricId::kMemoryUsedRatio:
     case MetricId::kCoreClock: case MetricId::kMemoryClock: case MetricId::kPowerUsage:
     case MetricId::kChipTemperature: case MetricId::kPcieLinkGeneration: case MetricId::kPcieLinkWidth:
-    case MetricId::kPcieLinkPayloadCapacity:
+    case MetricId::kPcieLinkPayloadCapacity: case MetricId::kComputeUtilizationRatio:
       return true;
     default: return false;
   }
@@ -179,7 +185,8 @@ QueryStatus QueryMoore(const Device& device, const MetricRequest* requests, std:
   }
   // Vendor headers do not establish whether a handle supports concurrent calls.
   std::lock_guard<std::mutex> query_lock(*map.query_mutex);
-  std::array<MetricResult, 30> cache{}; std::array<bool, 30> done{};
+  constexpr auto kCacheSize = static_cast<std::size_t>(MetricId::kMemoryUtilizationRatio) + 1;
+  std::array<MetricResult, kCacheSize> cache{}; std::array<bool, kCacheSize> done{};
   MtmlGpu* gpu = nullptr; MtmlMemory* mem = nullptr;
   MtmlReturn gpu_rc = MTML_ERROR_NOT_SUPPORTED, mem_rc = MTML_ERROR_NOT_SUPPORTED;
   bool gpu_init = false, mem_init = false;
@@ -204,12 +211,19 @@ QueryStatus QueryMoore(const Device& device, const MetricRequest* requests, std:
         if (!pci_done) { pci_done = true; if (lib.pci) pci_status = lib.pci(map.device, &pci_info); pci_time = Now(); }
         rc = pci_status;
         if (rc == MTML_SUCCESS) { std::snprintf(str, sizeof(str), "%s", pci_info.sbdf); u = id == MetricId::kPcieLinkGeneration ? pci_info.pciCurGen : pci_info.pciCurWidth; }
-      } else if (id == MetricId::kChipTemperature || id == MetricId::kCoreClock) {
+      } else if (id == MetricId::kChipTemperature || id == MetricId::kCoreClock || id == MetricId::kComputeUtilizationRatio) {
         if (!gpu_init) { gpu_init = true; gpu_rc = Gpu(lib, device.index(), &gpu); }
         rc = gpu_rc;
         if (rc == MTML_SUCCESS) {
           if (id == MetricId::kChipTemperature) rc = lib.temperature ? lib.temperature(gpu, &s) : MTML_ERROR_NOT_SUPPORTED;
-          else rc = lib.core_clock ? lib.core_clock(gpu, &u) : MTML_ERROR_NOT_SUPPORTED;
+          else if (id == MetricId::kCoreClock) rc = lib.core_clock ? lib.core_clock(gpu, &u) : MTML_ERROR_NOT_SUPPORTED;
+          else {
+#ifdef INFINI_RT_MTML_HAS_UTILIZATION
+            rc = lib.utilization ? lib.utilization(gpu, &u) : MTML_ERROR_NOT_SUPPORTED;
+#else
+            rc = MTML_ERROR_NOT_SUPPORTED;
+#endif
+          }
         }
       } else {
         if (!mem_init) { mem_init = true; mem_rc = Memory(lib, device.index(), &mem); }
@@ -232,6 +246,9 @@ QueryStatus QueryMoore(const Device& device, const MetricRequest* requests, std:
       if (id == MetricId::kPciBusId || id == MetricId::kPcieLinkGeneration || id == MetricId::kPcieLinkWidth || id == MetricId::kPcieLinkPayloadCapacity)
         out.observation_time_ns = pci_time;
       if (rc == MTML_SUCCESS) {
+        if (id == MetricId::kComputeUtilizationRatio && u > 100) {
+          out.status = MetricStatus::kQueryFailed; results[i] = out; continue;
+        }
         if ((id == MetricId::kPcieLinkGeneration && u == 0) ||
             (id == MetricId::kPcieLinkWidth && (u == 0 || u > 32))) {
           out.status = MetricStatus::kQueryFailed;
@@ -243,8 +260,9 @@ QueryStatus QueryMoore(const Device& device, const MetricRequest* requests, std:
         } else if (id == MetricId::kPcieLinkPayloadCapacity) {
           if (!PcieCapacity(pci_info.pciCurGen, pci_info.pciCurWidth, &out.uint64_value)) out.status = MetricStatus::kNotSupported;
           else out.type = ValueType::kUint64;
-        } else if (id == MetricId::kPowerUsage || id == MetricId::kMemoryUsedRatio) {
-          out.type = ValueType::kDouble; out.double_value = id == MetricId::kPowerUsage ? u / 1000.0 : static_cast<double>(b) / a;
+        } else if (id == MetricId::kPowerUsage || id == MetricId::kMemoryUsedRatio || id == MetricId::kComputeUtilizationRatio) {
+          out.type = ValueType::kDouble;
+          out.double_value = id == MetricId::kPowerUsage ? u / 1000.0 : id == MetricId::kComputeUtilizationRatio ? u / 100.0 : static_cast<double>(b) / a;
         } else if (id == MetricId::kChipTemperature && s < 0) out.status = MetricStatus::kQueryFailed;
         else {
           out.type = ValueType::kUint64;

@@ -89,11 +89,31 @@ using E=decltype(&nvmlDeviceGetName); using F=decltype(&nvmlDeviceGetPowerUsage)
 using G=decltype(&nvmlDeviceGetTemperature); using H=decltype(&nvmlDeviceGetClockInfo);
 using I=decltype(&nvmlDeviceGetCurrPcieLinkGeneration); using J=decltype(&nvmlDeviceGetCurrPcieLinkWidth);
 return sizeof(A)+sizeof(B)+sizeof(C)+sizeof(D)+sizeof(E)+sizeof(F)+sizeof(G)+sizeof(H)+sizeof(I)+sizeof(J)==0; }" INFINI_RT_IXML_SDK_COMPATIBLE)
+            unset(INFINI_RT_IXML_HAS_UTILIZATION CACHE)
+            check_cxx_source_compiles("#if __has_include(<ixml.h>)
+#include <ixml.h>
+#else
+#include <api.h>
+#endif
+int main() { nvmlUtilization_t u{}; (void)u.gpu; (void)u.memory; using F=decltype(&nvmlDeviceGetUtilizationRates); return sizeof(F)==0; }" INFINI_RT_IXML_HAS_UTILIZATION)
+            unset(INFINI_RT_IXML_HAS_PCIE_THROUGHPUT CACHE)
+            check_cxx_source_compiles("#if __has_include(<ixml.h>)
+#include <ixml.h>
+#else
+#include <api.h>
+#endif
+int main() { using F=decltype(&nvmlDeviceGetPcieThroughput); auto a=NVML_PCIE_UTIL_TX_BYTES; auto b=NVML_PCIE_UTIL_RX_BYTES; return sizeof(F)+a+b==0; }" INFINI_RT_IXML_HAS_PCIE_THROUGHPUT)
             set(CMAKE_REQUIRED_INCLUDES "${_infinirt_saved_required_includes}")
             if(INFINI_RT_IXML_SDK_COMPATIBLE)
                 target_sources(infinirt PRIVATE telemetry/iluvatar.cc)
                 target_include_directories(infinirt PRIVATE "${INFINI_RT_IXML_INCLUDE_DIR}")
                 target_compile_definitions(infinirt PRIVATE INFINI_RT_HAS_IXML=1)
+                if(INFINI_RT_IXML_HAS_UTILIZATION)
+                    target_compile_definitions(infinirt PRIVATE INFINI_RT_IXML_HAS_UTILIZATION=1)
+                endif()
+                if(INFINI_RT_IXML_HAS_PCIE_THROUGHPUT)
+                    target_compile_definitions(infinirt PRIVATE INFINI_RT_IXML_HAS_PCIE_THROUGHPUT=1)
+                endif()
                 if(INFINI_RT_IXML_WHOLE_DEVICE_CONFIRMED)
                     target_compile_definitions(infinirt PRIVATE INFINI_RT_IXML_WHOLE_DEVICE_CONFIRMED=1)
                 endif()
@@ -177,11 +197,17 @@ using E=decltype(&mxSmlExInit); using F=decltype(&mxSmlExDeviceGetHandleByUUID);
 using I=decltype(&mxSmlExDeviceGetName); using J=decltype(&mxSmlExGetPowerUsage); using K=decltype(&mxSmlExDeviceGetTemperature);
 using L=decltype(&mxSmlExDeviceGetClockInfo);
 return sizeof(A)+sizeof(B)+sizeof(C)+sizeof(D)+sizeof(E)+sizeof(F)+sizeof(G)+sizeof(H)+sizeof(I)+sizeof(J)+sizeof(K)+sizeof(L)+sizeof(P)==0; }" INFINI_RT_MXSML_SDK_COMPATIBLE)
+            unset(INFINI_RT_MXSML_HAS_UTILIZATION CACHE)
+            check_cxx_source_compiles("#include <MxSmlExtension.h>
+int main() { mxSmlExUtilization_t u{}; (void)u.gpu; using F=decltype(&mxSmlExDeviceGetUtilization); return sizeof(F)==0; }" INFINI_RT_MXSML_HAS_UTILIZATION)
             set(CMAKE_REQUIRED_INCLUDES "${_infinirt_saved_required_includes}")
             if(INFINI_RT_MXSML_SDK_COMPATIBLE)
                 target_sources(infinirt PRIVATE telemetry/metax.cc)
                 target_include_directories(infinirt PRIVATE "${INFINI_RT_MXSML_INCLUDE_DIR}" "${INFINI_RT_MXSML_EX_INCLUDE_DIR}")
                 target_compile_definitions(infinirt PRIVATE INFINI_RT_HAS_MXSML=1)
+                if(INFINI_RT_MXSML_HAS_UTILIZATION)
+                    target_compile_definitions(infinirt PRIVATE INFINI_RT_MXSML_HAS_UTILIZATION=1)
+                endif()
                 target_link_libraries(infinirt PRIVATE ${CMAKE_DL_LIBS})
                 message(STATUS "InfiniRT telemetry: MXSML adapter enabled (not hardware verified)")
             else()
@@ -225,11 +251,21 @@ using J=decltype(&mtmlGpuGetTemperature); using K=decltype(&mtmlGpuGetClock); us
 using M=decltype(&mtmlMemoryGetTotal); using N=decltype(&mtmlMemoryGetUsed); using O=decltype(&mtmlMemoryGetClock);
 using P=decltype(&mtmlDeviceCountActiveVirtDevices); using Q=decltype(&mtmlDeviceGetMpcMode);
 return sizeof(A)+sizeof(B)+sizeof(C)+sizeof(D)+sizeof(E)+sizeof(F)+sizeof(G)+sizeof(H)+sizeof(I)+sizeof(J)+sizeof(K)+sizeof(L)+sizeof(M)+sizeof(N)+sizeof(O)+sizeof(P)+sizeof(Q)==0; }" INFINI_RT_MTML_SDK_COMPATIBLE)
+            unset(INFINI_RT_MTML_HAS_UTILIZATION CACHE)
+            check_cxx_source_compiles("#if __has_include(<mtml.h>)
+#include <mtml.h>
+#else
+#include <mtml_2.2.0.h>
+#endif
+int main() { using F=decltype(&mtmlGpuGetUtilization); return sizeof(F)==0; }" INFINI_RT_MTML_HAS_UTILIZATION)
             set(CMAKE_REQUIRED_INCLUDES "${_infinirt_saved_required_includes}")
             if(INFINI_RT_MTML_SDK_COMPATIBLE)
                 target_sources(infinirt PRIVATE telemetry/moore.cc)
                 target_include_directories(infinirt PRIVATE "${INFINI_RT_MTML_INCLUDE_DIR}")
                 target_compile_definitions(infinirt PRIVATE INFINI_RT_HAS_MTML=1)
+                if(INFINI_RT_MTML_HAS_UTILIZATION)
+                    target_compile_definitions(infinirt PRIVATE INFINI_RT_MTML_HAS_UTILIZATION=1)
+                endif()
                 target_link_libraries(infinirt PRIVATE ${CMAKE_DL_LIBS})
                 message(STATUS "InfiniRT telemetry: MTML adapter enabled (not hardware verified)")
             else()

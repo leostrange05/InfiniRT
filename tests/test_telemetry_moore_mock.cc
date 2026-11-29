@@ -14,7 +14,7 @@
 using namespace infini::rt;
 using namespace infini::rt::telemetry;
 namespace {
-bool mismatch = false, missing = false, virtual_device = false, mpc_enabled = false, mpc_unknown = false, bad_memory = false, bad_link = false;
+bool mismatch = false, missing = false, virtual_device = false, mpc_enabled = false, mpc_unknown = false, bad_memory = false, bad_link = false, bad_util = false, missing_util = false;
 int memory_inits = 0;
 const char* kUuid = "00010203-0405-0607-0809-0a0b0c0d0e0f";
 MtmlReturn Init(MtmlLibrary** p) { *p = reinterpret_cast<MtmlLibrary*>(1); return MTML_SUCCESS; }
@@ -34,6 +34,8 @@ MtmlReturn Pci(const MtmlDevice*, MtmlPciInfo* p) {
 MtmlReturn MemInit(const MtmlDevice*, MtmlMemory** p) {
   ++memory_inits; *p = reinterpret_cast<MtmlMemory*>(1); return MTML_SUCCESS;
 }
+MtmlReturn GpuInit(const MtmlDevice*, MtmlGpu** p) { *p = reinterpret_cast<MtmlGpu*>(1); return MTML_SUCCESS; }
+MtmlReturn Util(const MtmlGpu*, unsigned* p) { *p = bad_util ? 101 : 0; return MTML_SUCCESS; }
 MtmlReturn Total(const MtmlMemory*, unsigned long long* p) { *p = bad_memory ? 0 : 1024; return MTML_SUCCESS; }
 MtmlReturn Used(const MtmlMemory*, unsigned long long* p) { *p = 0; return MTML_SUCCESS; }
 MtmlReturn Power(const MtmlDevice*, unsigned* p) { *p = 1500; return MTML_SUCCESS; }
@@ -47,6 +49,8 @@ void* dlsym(void*, const char* s) {
   SYMBOL("mtmlLibraryInit", Init); SYMBOL("mtmlLibraryInitDeviceByUuid", ByUuid);
   SYMBOL("mtmlDeviceGetUUID", Uuid); SYMBOL("mtmlDeviceGetPciInfo", Pci);
   SYMBOL("mtmlDeviceCountActiveVirtDevices", Active); SYMBOL("mtmlDeviceGetMpcMode", Mpc);
+  SYMBOL("mtmlDeviceInitGpu", GpuInit);
+  if (!missing_util) { SYMBOL("mtmlGpuGetUtilization", Util); }
   SYMBOL("mtmlDeviceInitMemory", MemInit); SYMBOL("mtmlMemoryGetTotal", Total);
   SYMBOL("mtmlMemoryGetUsed", Used); SYMBOL("mtmlDeviceGetPowerUsage", Power);
 #undef SYMBOL
@@ -60,32 +64,44 @@ int main(int argc, char** argv) {
   mpc_unknown = argc > 1 && std::strcmp(argv[1], "mpc-unknown") == 0;
   bad_memory = argc > 1 && std::strcmp(argv[1], "bad-memory") == 0;
   bad_link = argc > 1 && std::strcmp(argv[1], "bad-link") == 0;
+  bad_util = argc > 1 && std::strcmp(argv[1], "bad-util") == 0;
+  missing_util = argc > 1 && std::strcmp(argv[1], "missing-util") == 0;
   MetricRequest req[] = {{MetricId::kMemoryTotal}, {MetricId::kMemoryFree},
       {MetricId::kMemoryUsedRatio}, {MetricId::kPowerUsage}, {MetricId::kDeviceName},
-      {MetricId::kPcieLinkPayloadCapacity}};
-  MetricResult out[6]{};
+      {MetricId::kPcieLinkPayloadCapacity}, {MetricId::kComputeUtilizationRatio}};
+  MetricResult out[7]{};
   Device d{Device::Type::kMoore, 0};
-  assert(Query(d, req, 6, out) == QueryStatus::kSuccess);
+  assert(Query(d, req, 7, out) == QueryStatus::kSuccess);
   if (missing) { assert(out[0].status == MetricStatus::kLibraryUnavailable); return 0; }
   if (mismatch || virtual_device || mpc_enabled || mpc_unknown) { assert(out[0].status == MetricStatus::kDeviceUnmappable); return 0; }
   if (bad_memory) { assert(out[0].status == MetricStatus::kQueryFailed && out[1].status == MetricStatus::kQueryFailed); return 0; }
   if (bad_link) { assert(out[5].status == MetricStatus::kNotSupported); return 0; }
+  const auto& util_out = out[6];
+#ifdef INFINI_RT_MTML_HAS_UTILIZATION
+  if (bad_util) { assert(util_out.status == MetricStatus::kQueryFailed && out[0].status == MetricStatus::kSuccess); return 0; }
+  if (missing_util) { assert(util_out.status == MetricStatus::kNotSupported && out[0].status == MetricStatus::kSuccess); return 0; }
+  assert(util_out.status == MetricStatus::kSuccess && util_out.double_value == 0.0);
+#else
+  assert(util_out.status == MetricStatus::kNotSupported);
+#endif
   assert(out[0].status == MetricStatus::kSuccess && out[0].uint64_value == 1024);
   assert(out[1].status == MetricStatus::kSuccess && out[1].uint64_value == 1024);
   assert(out[2].status == MetricStatus::kSuccess && out[2].double_value == 0.0);
   assert(out[3].status == MetricStatus::kSuccess && out[3].double_value == 1.5);
   assert(out[4].status == MetricStatus::kNotSupported);
   assert(out[5].status == MetricStatus::kSuccess && out[5].uint64_value == 31507692307ULL);
-  assert(Query(d, req, 6, out) == QueryStatus::kSuccess && memory_inits == 1);
+  assert(Query(d, req, 7, out) == QueryStatus::kSuccess && memory_inits == 1);
+  MetricRequest unknown{static_cast<MetricId>(32)}; MetricResult unknown_out{};
+  assert(Query(d, &unknown, 1, &unknown_out) == QueryStatus::kSuccess && unknown_out.status == MetricStatus::kNotSupported);
   std::vector<std::thread> threads;
   for (int n = 0; n < 4; ++n) threads.emplace_back([&] {
     for (int i = 0; i < 20; ++i) {
-      MetricResult local[6]{};
-      assert(Query(d, req, 6, local) == QueryStatus::kSuccess);
+      MetricResult local[7]{};
+      assert(Query(d, req, 7, local) == QueryStatus::kSuccess);
       assert(local[0].status == MetricStatus::kSuccess && local[0].uint64_value == 1024);
     }
   });
   for (auto& thread : threads) thread.join();
   assert(memory_inits == 1);
-  assert(Query(Device{Device::Type::kMoore, 2}, req, 6, out) == QueryStatus::kInvalidDevice);
+  assert(Query(Device{Device::Type::kMoore, 2}, req, 7, out) == QueryStatus::kInvalidDevice);
 }
