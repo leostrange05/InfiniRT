@@ -13,7 +13,7 @@ Error GetDeviceCount(Device::Type, int* count) { *count = 2; return kSuccess; }
 }
 namespace {
 std::string mode;
-int init_count = 0, temperature_count = 0, power_count = 0;
+int init_count = 0, temperature_count = 0, power_count = 0, hbm_count = 0;
 int Init() { ++init_count; return 0; }
 int Logic(std::int32_t user, std::int32_t* logic) { *logic = user + 10; return 0; }
 int Card(int* card, int* chip, unsigned int logic) {
@@ -24,6 +24,11 @@ int Temperature(int, int, int* value) {
   ++temperature_count; *value = 55; return mode == "tempfail" ? -7 : 0;
 }
 int Power(int, int, int* value) { ++power_count; *value = 1234; return 0; }
+int Utilization(int, int, int type, unsigned* value) { if (type != 13) return -1; *value = mode == "bad_util" ? 101 : 0; return 0; }
+int Frequency(int, int, dcmi_freq_type type, unsigned* value) { if (type != TEST_FREQ_AICORE) return -1; *value = 900; return 0; }
+int Hbm(int, int, dcmi_hbm_info* info) { ++hbm_count; info->memory_size = 100; info->memory_usage = 25; info->freq = 800; return 0; }
+int Chip(int, int, dcmi_chip_info* info) { std::memcpy(info->chip_name, "Ascend", 7); return 0; }
+int Pcie(int, int, dcmi_pcie_info_all* info) { info->domain = 0; info->bdf_busid = 0x41; return 0; }
 }
 void* dlopen(const char*, int) { return mode == "missing" ? nullptr : reinterpret_cast<void*>(1); }
 int dlclose(void*) { return 0; }
@@ -35,6 +40,11 @@ void* dlsym(void*, const char* name) {
   SYMBOL("dcmi_get_device_logic_id", Reverse);
   SYMBOL("dcmi_get_device_temperature", Temperature);
   if (mode != "missing_power") { SYMBOL("dcmi_get_device_power_info", Power); }
+  SYMBOL("dcmi_get_device_utilization_rate", Utilization);
+  SYMBOL("dcmi_get_device_frequency", Frequency);
+  if (mode != "missing_hbm") { SYMBOL("dcmi_get_device_hbm_info", Hbm); }
+  SYMBOL("dcmi_get_device_chip_info", Chip);
+  SYMBOL("dcmi_get_device_pcie_info_v2", Pcie);
 #undef SYMBOL
   return nullptr;
 }
@@ -57,6 +67,16 @@ int main(int argc, char** argv) {
       results[1].uint64_value != 55 || power_count != 1 || temperature_count != 1 || init_count != 1 ||
       !results[0].observation_time_ns || results[0].hardware_sample_time_ns || results[0].sampling_window_ns)
     return 7;
+  MetricRequest extra[] = {{MetricId::kComputeUtilizationRatio}, {MetricId::kMemoryUsedRatio},
+      {MetricId::kMemoryClock}, {MetricId::kDeviceName}, {MetricId::kPciBusId}, {MetricId::kCoreClock}};
+  MetricResult extra_results[6]{};
+  if (Query(Device{Device::Type::kAscend, 1}, extra, 6, extra_results) != QueryStatus::kSuccess) return 9;
+  if (mode == "bad_util") return extra_results[0].status == MetricStatus::kQueryFailed && extra_results[1].status == MetricStatus::kSuccess ? 0 : 10;
+  if (mode == "missing_hbm") return extra_results[1].status == MetricStatus::kNotSupported && extra_results[0].status == MetricStatus::kSuccess ? 0 : 11;
+  if (extra_results[0].status != MetricStatus::kSuccess || extra_results[0].double_value != 0 ||
+      extra_results[1].double_value != 0.25 || extra_results[2].uint64_value != 800 || hbm_count != 1 ||
+      std::strcmp(extra_results[3].string_value, "Ascend") || std::strcmp(extra_results[4].string_value, "0000:41:00.0") ||
+      extra_results[5].status != MetricStatus::kSuccess || extra_results[5].uint64_value != 900) return 12;
   if (Query(Device{Device::Type::kAscend, 2}, requests, 4, results) != QueryStatus::kInvalidDevice) return 8;
   return 0;
 }

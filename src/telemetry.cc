@@ -120,7 +120,10 @@ QueryStatus Query(const Device& device, const MetricRequest* requests,
   if (device.type() == Device::Type::kAscend) {
     for (std::size_t i = 0; i < count; ++i) {
       if (!Known(requests[i].id)) continue;
-      if (requests[i].id == MetricId::kPowerUsage || requests[i].id == MetricId::kChipTemperature) {
+      if (requests[i].id == MetricId::kPowerUsage || requests[i].id == MetricId::kChipTemperature ||
+          requests[i].id == MetricId::kComputeUtilizationRatio || requests[i].id == MetricId::kMemoryUsedRatio ||
+          requests[i].id == MetricId::kMemoryClock || requests[i].id == MetricId::kCoreClock || requests[i].id == MetricId::kDeviceName ||
+          requests[i].id == MetricId::kPciBusId) {
 #if defined(INFINI_RT_HAS_ASCEND_DCMI)
         results[i].status = MetricStatus::kQueryFailed;
 #elif defined(INFINI_RT_HAS_ASCEND_DCMI_HEADER)

@@ -286,6 +286,14 @@ if(WITH_CAMBRICON)
     _infinirt_use_backend_runtime(
         "${NEUWARE_HOME}/include"
         "${CAMBRICON_RUNTIME_LIB}")
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        find_path(INFINI_RT_CNDEV_INCLUDE_DIR cndev.h HINTS "${NEUWARE_HOME}/include")
+        if(INFINI_RT_CNDEV_INCLUDE_DIR)
+            message(STATUS "InfiniRT telemetry: CNDev header found; Cambricon adapter not implemented (device identity/scope unverified)")
+        else()
+            message(STATUS "InfiniRT telemetry: CNDev header not found; Cambricon adapter not implemented")
+        endif()
+    endif()
 endif()
 
 if(WITH_ASCEND)
@@ -345,11 +353,31 @@ int main() {
   using F = decltype(&dcmi_get_device_power_info);
   return sizeof(A)+sizeof(B)+sizeof(C)+sizeof(D)+sizeof(E)+sizeof(F) == 0;
 }" INFINI_RT_ASCEND_TELEMETRY_SDK_COMPATIBLE)
+        unset(INFINI_RT_DCMI_HAS_UTILIZATION CACHE)
+        check_cxx_source_compiles("#include <dcmi_interface_api.h>
+int main() { using F=decltype(&dcmi_get_device_utilization_rate); return sizeof(F)==0; }" INFINI_RT_DCMI_HAS_UTILIZATION)
+        unset(INFINI_RT_DCMI_HAS_FREQUENCY CACHE)
+        check_cxx_source_compiles("#include <dcmi_interface_api.h>
+int main() { using F=decltype(&dcmi_get_device_frequency); auto t=static_cast<enum dcmi_freq_type>(7); (void)t; return sizeof(F)==0; }" INFINI_RT_DCMI_HAS_FREQUENCY)
+        unset(INFINI_RT_DCMI_HAS_HBM CACHE)
+        check_cxx_source_compiles("#include <dcmi_interface_api.h>
+int main() { struct dcmi_hbm_info h{}; (void)h.memory_size; (void)h.memory_usage; (void)h.freq; using F=decltype(&dcmi_get_device_hbm_info); return sizeof(F)==0; }" INFINI_RT_DCMI_HAS_HBM)
+        unset(INFINI_RT_DCMI_HAS_CHIP_INFO CACHE)
+        check_cxx_source_compiles("#include <dcmi_interface_api.h>
+int main() { struct dcmi_chip_info c{}; (void)c.chip_name; using F=decltype(&dcmi_get_device_chip_info); return sizeof(F)==0; }" INFINI_RT_DCMI_HAS_CHIP_INFO)
+        unset(INFINI_RT_DCMI_HAS_PCIE_INFO CACHE)
+        check_cxx_source_compiles("#include <dcmi_interface_api.h>
+int main() { struct dcmi_pcie_info_all p{}; (void)p.domain; (void)p.bdf_busid; (void)p.bdf_deviceid; (void)p.bdf_funcid; using F=decltype(&dcmi_get_device_pcie_info_v2); return sizeof(F)==0; }" INFINI_RT_DCMI_HAS_PCIE_INFO)
         set(CMAKE_REQUIRED_INCLUDES "${_infinirt_saved_required_includes}")
         if(INFINI_RT_ASCEND_TELEMETRY_SDK_COMPATIBLE)
             target_sources(infinirt PRIVATE telemetry/ascend.cc)
             target_include_directories(infinirt PRIVATE "${INFINI_RT_DCMI_INCLUDE_DIR}")
             target_compile_definitions(infinirt PRIVATE INFINI_RT_HAS_ASCEND_DCMI=1)
+            foreach(_optional UTILIZATION FREQUENCY HBM CHIP_INFO PCIE_INFO)
+                if(INFINI_RT_DCMI_HAS_${_optional})
+                    target_compile_definitions(infinirt PRIVATE INFINI_RT_DCMI_HAS_${_optional}=1)
+                endif()
+            endforeach()
             message(STATUS "InfiniRT telemetry: Ascend DCMI adapter compiled (runtime support unverified)")
         else()
             message(STATUS "InfiniRT telemetry: installed Ascend SDK lacks required declarations")

@@ -77,11 +77,11 @@ In a follow-up, both A100 example queries also reported PCIe Gen4 x16 and the
 corresponding theoretical capacity; the supplied output did not include an
 independent `nvidia-smi -q` link-state comparison.
 
-CPU telemetry is unsupported. An initial Ascend DCMI adapter for power and
-chip temperature is written but has not been built against the target SDK or
-tested on 310P; see [Ascend investigation](telemetry-ascend-probe.md).
-Other Ascend metrics and Cambricon, Hygon, T-Head and Mars adapters are
-unimplemented. Preliminary MTML, MXSML and IXML adapters are present, but have
+CPU telemetry is unsupported. The preliminary Ascend DCMI adapter supports
+power, temperature, chip name, PCI ID, NPU utilization, HBM used ratio and
+frequencies, subject to SDK declarations; it has not been built with the target
+SDK or tested on hardware. See [Ascend investigation](telemetry-ascend-probe.md).
+Cambricon, Hygon, T-Head and Mars telemetry adapters are unimplemented. Preliminary MTML, MXSML and IXML adapters are present, but have
 not been built against their full vendor runtime SDKs or tested on hardware.
 Their exact per-metric status, mapping limitations, and lab procedures are in
 [three-vendor validation](telemetry-three-vendor-validation.md). An enabled unimplemented backend returns

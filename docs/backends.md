@@ -67,9 +67,9 @@ The NVIDIA adapter was built and tested on two A100 80GB PCIe GPUs with CUDA
 passed selected telemetry and install-consumer tests. PCIe throughput and
 bandwidth ratios have since been implemented using NVML but require a fresh
 Linux build and A100 validation; MIG and other NVIDIA devices and driver versions remain
-unverified. CPU telemetry is unsupported. An initial Ascend DCMI power and
-temperature adapter is written but not yet built against the target SDK or
-tested on 310P. Preliminary Moore Threads, MetaX and Iluvatar adapters exist;
+unverified. CPU telemetry is unsupported. A preliminary Ascend DCMI adapter
+covers selected identity, utilization, frequency, power and temperature metrics;
+it has not been built against the target SDK or tested on Ascend hardware. Preliminary Moore Threads, MetaX and Iluvatar adapters exist;
 their SDK and hardware compatibility is unverified. See the
 [metric and verification matrix](api/telemetry-three-vendor-validation.md).
 Other vendor telemetry adapters are not implemented. Runtime

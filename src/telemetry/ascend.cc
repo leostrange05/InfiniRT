@@ -5,6 +5,9 @@
 #include <dlfcn.h>
 
 #include <chrono>
+#include <array>
+#include <cstdio>
+#include <cstring>
 #include <cstdint>
 #include <infini/rt.h>
 
@@ -24,6 +27,21 @@ struct Dcmi {
   decltype(&dcmi_get_device_logic_id) logic_id = nullptr;
   decltype(&dcmi_get_device_temperature) temperature = nullptr;
   decltype(&dcmi_get_device_power_info) power = nullptr;
+#ifdef INFINI_RT_DCMI_HAS_UTILIZATION
+  decltype(&dcmi_get_device_utilization_rate) utilization = nullptr;
+#endif
+#ifdef INFINI_RT_DCMI_HAS_FREQUENCY
+  decltype(&dcmi_get_device_frequency) frequency = nullptr;
+#endif
+#ifdef INFINI_RT_DCMI_HAS_HBM
+  decltype(&dcmi_get_device_hbm_info) hbm = nullptr;
+#endif
+#ifdef INFINI_RT_DCMI_HAS_CHIP_INFO
+  decltype(&dcmi_get_device_chip_info) chip = nullptr;
+#endif
+#ifdef INFINI_RT_DCMI_HAS_PCIE_INFO
+  decltype(&dcmi_get_device_pcie_info_v2) pcie = nullptr;
+#endif
   MetricStatus status = MetricStatus::kLibraryUnavailable;
   int error = 0;
   Dcmi() {
@@ -35,6 +53,21 @@ struct Dcmi {
     logic_id = Symbol<decltype(logic_id)>(library, "dcmi_get_device_logic_id");
     temperature = Symbol<decltype(temperature)>(library, "dcmi_get_device_temperature");
     power = Symbol<decltype(power)>(library, "dcmi_get_device_power_info");
+#ifdef INFINI_RT_DCMI_HAS_UTILIZATION
+    utilization = Symbol<decltype(utilization)>(library, "dcmi_get_device_utilization_rate");
+#endif
+#ifdef INFINI_RT_DCMI_HAS_FREQUENCY
+    frequency = Symbol<decltype(frequency)>(library, "dcmi_get_device_frequency");
+#endif
+#ifdef INFINI_RT_DCMI_HAS_HBM
+    hbm = Symbol<decltype(hbm)>(library, "dcmi_get_device_hbm_info");
+#endif
+#ifdef INFINI_RT_DCMI_HAS_CHIP_INFO
+    chip = Symbol<decltype(chip)>(library, "dcmi_get_device_chip_info");
+#endif
+#ifdef INFINI_RT_DCMI_HAS_PCIE_INFO
+    pcie = Symbol<decltype(pcie)>(library, "dcmi_get_device_pcie_info_v2");
+#endif
     if (!init) return;
     error = init();
     status = error == 0 ? MetricStatus::kSuccess : MetricStatus::kQueryFailed;
@@ -77,32 +110,103 @@ QueryStatus QueryAscend(const Device& device, const MetricRequest* requests,
   if (rc != 0 || card < 0 || chip < 0 || verified_logic != logic) {
     Fail(results, count, MetricStatus::kDeviceUnmappable, rc); return QueryStatus::kSuccess;
   }
-  bool done[2]{};
-  MetricResult values[2]{};
+  constexpr auto cache_size = static_cast<std::size_t>(MetricId::kMemoryUtilizationRatio) + 1;
+  std::array<bool, cache_size> done{};
+  std::array<MetricResult, cache_size> values{};
+#ifdef INFINI_RT_DCMI_HAS_HBM
+  bool hbm_done = false; struct dcmi_hbm_info hbm{}; int hbm_rc = 0; std::uint64_t hbm_time = 0;
+#endif
   for (std::size_t i = 0; i < count; ++i) {
     if (results[i].status != MetricStatus::kQueryFailed) continue;
-    const bool is_power = requests[i].id == MetricId::kPowerUsage;
-    const int index = is_power ? 0 : 1;
+    const auto id = requests[i].id;
+    const auto index = static_cast<std::size_t>(id);
+    if (index >= cache_size) { results[i].status = MetricStatus::kNotSupported; continue; }
+    auto& result = values[index];
     if (!done[index]) {
-      done[index] = true;
-      auto& result = values[index];
-      result.id = requests[i].id;
-      const auto fn = is_power ? dcmi.power : dcmi.temperature;
-      if (!fn) result.status = MetricStatus::kNotSupported;
-      else {
-        int value = 0;
-        const int status = fn(card, chip, &value);
-        result.observation_time_ns = Now();
+      done[index] = true; result.id = id; result.status = MetricStatus::kNotSupported;
+      int status = 0; bool called = false;
+      if (id == MetricId::kPowerUsage || id == MetricId::kChipTemperature) {
+        const auto fn = id == MetricId::kPowerUsage ? dcmi.power : dcmi.temperature;
+        if (fn) {
+          int value = 0; called = true; status = fn(card, chip, &value);
+          if (!status && value >= 0) {
+            result.status = MetricStatus::kSuccess;
+            if (id == MetricId::kPowerUsage) { result.type = ValueType::kDouble; result.double_value = value / 10.0; }
+            else { result.type = ValueType::kUint64; result.uint64_value = static_cast<std::uint64_t>(value); }
+          }
+        }
+      }
+#ifdef INFINI_RT_DCMI_HAS_UTILIZATION
+      else if (id == MetricId::kComputeUtilizationRatio && dcmi.utilization) {
+        unsigned value = 0; called = true;
+#ifdef DCMI_UTILIZATION_RATE_NPU
+        constexpr int npu_type = DCMI_UTILIZATION_RATE_NPU;
+#else
+        constexpr int npu_type = 13; // Atlas A2 DCMI API: NPU overall utilization.
+#endif
+        status = dcmi.utilization(card, chip, npu_type, &value);
+        if (!status && value <= 100) { result.status = MetricStatus::kSuccess; result.type = ValueType::kDouble; result.double_value = value / 100.0; }
+      }
+#endif
+#ifdef INFINI_RT_DCMI_HAS_FREQUENCY
+      else if (id == MetricId::kCoreClock && dcmi.frequency) {
+        unsigned value = 0; called = true;
+        // DCMI documents type 7 as the current AI Core frequency in MHz.
+        status = dcmi.frequency(card, chip, static_cast<enum dcmi_freq_type>(7), &value);
+        if (!status) { result.status = MetricStatus::kSuccess; result.type = ValueType::kUint64; result.uint64_value = value; }
+      }
+#endif
+#ifdef INFINI_RT_DCMI_HAS_HBM
+      else if ((id == MetricId::kMemoryUsedRatio || id == MetricId::kMemoryClock) && dcmi.hbm) {
+        if (!hbm_done) { hbm_done = true; hbm_rc = dcmi.hbm(card, chip, &hbm); hbm_time = Now(); }
+        called = true; status = hbm_rc; result.observation_time_ns = hbm_time;
+        if (!status && id == MetricId::kMemoryClock) {
+          result.status = MetricStatus::kSuccess; result.type = ValueType::kUint64; result.uint64_value = hbm.freq;
+        } else if (!status && hbm.memory_size && hbm.memory_usage <= hbm.memory_size) {
+          result.status = MetricStatus::kSuccess; result.type = ValueType::kDouble;
+          result.double_value = static_cast<double>(hbm.memory_usage) / hbm.memory_size;
+        }
+      }
+#endif
+#ifdef INFINI_RT_DCMI_HAS_CHIP_INFO
+      else if (id == MetricId::kDeviceName && dcmi.chip) {
+        struct dcmi_chip_info info{}; called = true; status = dcmi.chip(card, chip, &info);
+        if (!status) {
+          std::size_t len = 0;
+          while (len < sizeof(info.chip_name) && info.chip_name[len]) ++len;
+          if (len > 0 && len < sizeof(info.chip_name) && len < sizeof(result.string_value)) {
+            result.status = MetricStatus::kSuccess; result.type = ValueType::kString;
+            std::memcpy(result.string_value, info.chip_name, len);
+          }
+        }
+      }
+#endif
+#ifdef INFINI_RT_DCMI_HAS_PCIE_INFO
+      else if (id == MetricId::kPciBusId && dcmi.pcie) {
+        struct dcmi_pcie_info_all info{}; called = true; status = dcmi.pcie(card, chip, &info);
+        if (!status && info.domain >= 0 && info.domain <= 0xffff && info.bdf_busid <= 0xff &&
+            info.bdf_deviceid <= 0x1f && info.bdf_funcid <= 7) {
+          result.status = MetricStatus::kSuccess; result.type = ValueType::kString;
+          std::snprintf(result.string_value, sizeof(result.string_value), "%04x:%02x:%02x.%x",
+              static_cast<unsigned>(info.domain), info.bdf_busid, info.bdf_deviceid, info.bdf_funcid);
+        }
+      }
+#endif
+      if (called) {
+        if (!result.observation_time_ns) result.observation_time_ns = Now();
         result.backend_error = status;
-        if (status != 0 || value < 0) result.status = MetricStatus::kQueryFailed;
-        else {
-          result.status = MetricStatus::kSuccess;
-          if (is_power) { result.type = ValueType::kDouble; result.double_value = value / 10.0; }
-          else { result.type = ValueType::kUint64; result.uint64_value = static_cast<std::uint64_t>(value); }
+        if (result.status != MetricStatus::kSuccess) {
+          result.status = MetricStatus::kQueryFailed;
+#ifdef DCMI_ERR_CODE_NOT_SUPPORT
+          if (status == DCMI_ERR_CODE_NOT_SUPPORT) result.status = MetricStatus::kNotSupported;
+#endif
+#ifdef DCMI_ERR_CODE_OPER_NOT_PERMITTED
+          if (status == DCMI_ERR_CODE_OPER_NOT_PERMITTED) result.status = MetricStatus::kPermissionDenied;
+#endif
         }
       }
     }
-    results[i] = values[index];
+    results[i] = result;
   }
   return QueryStatus::kSuccess;
 }
