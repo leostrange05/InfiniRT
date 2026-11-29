@@ -361,7 +361,7 @@ int main() { using F=decltype(&dcmi_get_device_utilization_rate); return sizeof(
 int main() { using F=decltype(&dcmi_get_device_frequency); auto t=static_cast<enum dcmi_freq_type>(7); (void)t; return sizeof(F)==0; }" INFINI_RT_DCMI_HAS_FREQUENCY)
         unset(INFINI_RT_DCMI_HAS_HBM CACHE)
         check_cxx_source_compiles("#include <dcmi_interface_api.h>
-int main() { struct dcmi_hbm_info h{}; (void)h.memory_size; (void)h.memory_usage; (void)h.freq; using F=decltype(&dcmi_get_device_hbm_info); return sizeof(F)==0; }" INFINI_RT_DCMI_HAS_HBM)
+int main() { struct dcmi_hbm_info h{}; (void)h.freq; using F=decltype(&dcmi_get_device_hbm_info); return sizeof(F)==0; }" INFINI_RT_DCMI_HAS_HBM)
         unset(INFINI_RT_DCMI_HAS_CHIP_INFO CACHE)
         check_cxx_source_compiles("#include <dcmi_interface_api.h>
 int main() { struct dcmi_chip_info c{}; (void)c.chip_name; using F=decltype(&dcmi_get_device_chip_info); return sizeof(F)==0; }" INFINI_RT_DCMI_HAS_CHIP_INFO)
@@ -373,6 +373,12 @@ int main() { struct dcmi_pcie_info_all p{}; (void)p.domain; (void)p.bdf_busid; (
             target_sources(infinirt PRIVATE telemetry/ascend.cc)
             target_include_directories(infinirt PRIVATE "${INFINI_RT_DCMI_INCLUDE_DIR}")
             target_compile_definitions(infinirt PRIVATE INFINI_RT_HAS_ASCEND_DCMI=1)
+            if(INFINI_RT_ASCEND_WHOLE_DEVICE_CONFIRMED)
+                target_compile_definitions(infinirt PRIVATE INFINI_RT_ASCEND_WHOLE_DEVICE_CONFIRMED=1)
+            endif()
+            if(INFINI_RT_ASCEND_HBM_BANDWIDTH_SCOPE_CONFIRMED)
+                target_compile_definitions(infinirt PRIVATE INFINI_RT_ASCEND_HBM_BANDWIDTH_SCOPE_CONFIRMED=1)
+            endif()
             foreach(_optional UTILIZATION FREQUENCY HBM CHIP_INFO PCIE_INFO)
                 if(INFINI_RT_DCMI_HAS_${_optional})
                     target_compile_definitions(infinirt PRIVATE INFINI_RT_DCMI_HAS_${_optional}=1)

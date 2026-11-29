@@ -24,9 +24,15 @@ int Temperature(int, int, int* value) {
   ++temperature_count; *value = 55; return mode == "tempfail" ? -7 : 0;
 }
 int Power(int, int, int* value) { ++power_count; *value = 1234; return 0; }
-int Utilization(int, int, int type, unsigned* value) { if (type != 13) return -1; *value = mode == "bad_util" ? 101 : 0; return 0; }
+int Utilization(int, int, int type, unsigned* value) {
+  if (type == 13) *value = mode == "bad_util" ? 101 : 0;
+  else if (type == 6) *value = 25;
+  else if (type == 10) *value = 50;
+  else return -1;
+  return 0;
+}
 int Frequency(int, int, dcmi_freq_type type, unsigned* value) { if (type != TEST_FREQ_AICORE) return -1; *value = 900; return 0; }
-int Hbm(int, int, dcmi_hbm_info* info) { ++hbm_count; info->memory_size = 100; info->memory_usage = 25; info->freq = 800; return 0; }
+int Hbm(int, int, dcmi_hbm_info* info) { ++hbm_count; info->memory_size = 100; info->memory_usage = 97; info->freq = 800; return 0; }
 int Chip(int, int, dcmi_chip_info* info) { std::memcpy(info->chip_name, "Ascend", 7); return 0; }
 int Pcie(int, int, dcmi_pcie_info_all* info) { info->domain = 0; info->bdf_busid = 0x41; return 0; }
 }
@@ -54,6 +60,7 @@ int main(int argc, char** argv) {
                               {MetricId::kPowerUsage}, {MetricId::kMemoryFree}};
   MetricResult results[4]{};
   if (Query(Device{Device::Type::kAscend, 1}, requests, 4, results) != QueryStatus::kSuccess) return 1;
+  if (mode == "scope") return results[0].status == MetricStatus::kDeviceUnmappable && power_count == 0 ? 0 : 13;
   if (results[3].status != MetricStatus::kNotImplemented) return 2;
   if (mode == "missing") return results[0].status == MetricStatus::kLibraryUnavailable ? 0 : 3;
   if (mode == "mismatch")
@@ -68,15 +75,19 @@ int main(int argc, char** argv) {
       !results[0].observation_time_ns || results[0].hardware_sample_time_ns || results[0].sampling_window_ns)
     return 7;
   MetricRequest extra[] = {{MetricId::kComputeUtilizationRatio}, {MetricId::kMemoryUsedRatio},
-      {MetricId::kMemoryClock}, {MetricId::kDeviceName}, {MetricId::kPciBusId}, {MetricId::kCoreClock}};
-  MetricResult extra_results[6]{};
-  if (Query(Device{Device::Type::kAscend, 1}, extra, 6, extra_results) != QueryStatus::kSuccess) return 9;
+      {MetricId::kMemoryClock}, {MetricId::kDeviceName}, {MetricId::kPciBusId}, {MetricId::kCoreClock},
+      {MetricId::kMemoryUtilizationRatio}};
+  MetricResult extra_results[7]{};
+  if (Query(Device{Device::Type::kAscend, 1}, extra, 7, extra_results) != QueryStatus::kSuccess) return 9;
+  if (mode == "bandwidth_scope") return extra_results[6].status == MetricStatus::kDeviceUnmappable &&
+      extra_results[1].status == MetricStatus::kSuccess ? 0 : 14;
   if (mode == "bad_util") return extra_results[0].status == MetricStatus::kQueryFailed && extra_results[1].status == MetricStatus::kSuccess ? 0 : 10;
-  if (mode == "missing_hbm") return extra_results[1].status == MetricStatus::kNotSupported && extra_results[0].status == MetricStatus::kSuccess ? 0 : 11;
+  if (mode == "missing_hbm") return extra_results[2].status == MetricStatus::kNotSupported && extra_results[1].status == MetricStatus::kSuccess ? 0 : 11;
   if (extra_results[0].status != MetricStatus::kSuccess || extra_results[0].double_value != 0 ||
       extra_results[1].double_value != 0.25 || extra_results[2].uint64_value != 800 || hbm_count != 1 ||
       std::strcmp(extra_results[3].string_value, "Ascend") || std::strcmp(extra_results[4].string_value, "0000:41:00.0") ||
-      extra_results[5].status != MetricStatus::kSuccess || extra_results[5].uint64_value != 900) return 12;
+      extra_results[5].status != MetricStatus::kSuccess || extra_results[5].uint64_value != 900 ||
+      extra_results[6].status != MetricStatus::kSuccess || extra_results[6].double_value != 0.5) return 12;
   if (Query(Device{Device::Type::kAscend, 2}, requests, 4, results) != QueryStatus::kInvalidDevice) return 8;
   return 0;
 }

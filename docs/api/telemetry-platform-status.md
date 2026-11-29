@@ -10,9 +10,9 @@ metric can report unsupported on a particular device or SDK version.
 | --- | --- | --- | --- | --- | --- | --- |
 | Device name / PCI ID | H | I | M | I | M (chip name / BDF) | — |
 | Memory total / free | H | M | M | M | — | — |
-| Memory used ratio | H | M | M | M | M (HBM ratio) | — |
+| Memory used ratio | H | M | M | M | I (type 6, scope gated) | — |
 | Generic compute utilization | H* | M | M | M | M (NPU overall) | — |
-| Generic memory-access utilization | H* | — | — | M | — | — |
+| Generic memory-access utilization | H* | — | — | M | I (HBM bandwidth, scope gated) | — |
 | Power / temperature / clocks | H | I | I | I | M | — |
 | PCIe generation / width / capacity | H | M | M | M | — | — |
 | PCIe TX/RX / ratios | I | — | M | M | — | — |
@@ -20,9 +20,11 @@ metric can report unsupported on a particular device or SDK version.
 | Hardware verification for current additions | pending | none | none | none | none | none |
 
 `H*` is based on the earlier A100 NVML utilization call; the later generic IDs
-and current changes still need regression. Ascend whole-device / vNPU scope
-has not been proven; the adapter cannot reject every virtual partition.
-Iluvatar remains guarded by explicit whole-device confirmation.
+and current changes still need regression. Ascend defaults to rejecting
+queries until an operator independently confirms whole-device scope; HBM
+bandwidth utilization additionally requires confirming non-passthrough VM
+scope. These assertions are not automatic virtual-device detection. Iluvatar
+remains guarded by explicit whole-device confirmation.
 
 ## Cambricon CNDev blockers
 
@@ -38,6 +40,11 @@ SMLU and VF scope checks are not established. Do not map by matching ordinal.
 The exporter describes PCIe read/write as bytes over 20 ms while registering
 metrics as counters; the real SDK contract and device direction must be resolved
 before conversion. Consequently Cambricon metrics remain `kNotImplemented`.
+The existing Cambricon Runtime `MemGetInfo` itself returns unsupported; this
+repository has no verified explicit-device memory query. Continuing requires
+an official `cndev.h` and matching library plus CNRT/CNDrv headers and
+versions documenting explicit-device queries, identity mapping and partition
+scope. No current device or context is changed for telemetry.
 
 See [Ascend details](telemetry-ascend-probe.md) and
 [other vendor details](telemetry-three-vendor-validation.md).

@@ -13,29 +13,41 @@ InfiniRT build or installation and adds no dependency.
 
 ## Atlas A2 / 910B development status
 
-The adapter is implemented conditionally from the public A2 API: `DeviceName`
-(chip name), `PciBusId` (DCMI BDF), `ComputeUtilizationRatio` (NPU type 13),
-`MemoryUsedRatio` (HBM used / total), `MemoryClock` (HBM MHz), `CoreClock`
-(AI Core current MHz), power (0.1 W per unit), and temperature (degrees C).
-Each optional declaration and symbol is checked independently. HBM ratio and
-clock share one call in a batch; invalid percentages and inconsistent HBM
-sizes fail instead of being clamped. The API does not establish an AICore
-fallback in this implementation.
+The adapter implements `DeviceName` (chip name), `PciBusId` (DCMI BDF),
+`ComputeUtilizationRatio` (type 13), `MemoryUsedRatio` (type 6 HBM capacity
+utilization), `MemoryUtilizationRatio` (type 10 HBM bandwidth utilization),
+`MemoryClock`, `CoreClock`, power and temperature. Utilization values are
+integer percentages normalized to 0–1, with values above 100 rejected. Type 6
+is a vendor-reported, percentage-resolution capacity ratio; it need not equal
+a ratio independently calculated from byte values. Type 10 is memory bandwidth
+resource utilization, not memory capacity use, active-time percentage, or
+measured bytes/s. Vendor sampling windows and hardware sample times are unknown.
+The changes to types 6 and 10 have not been compiled with the target SDK,
+executed in tests, or tested on hardware.
+
+ACL user ID -> ACL logical ID -> DCMI card/chip -> DCMI logical ID is checked,
+but a round trip does not establish whole-device versus vNPU scope. Therefore,
+Ascend telemetry returns `kDeviceUnmappable` by default even when the IDs
+match. Build with `-DINFINI_RT_ASCEND_WHOLE_DEVICE_CONFIRMED=ON` only after
+independently confirming that every queried logical device maps to a whole
+physical chip, including after changes to visibility or partitioning. This is
+an operator assertion, not automatic detection.
+
+DCMI documents type 10 as a meaningless zero in passthrough VMs and their
+containers. It remains `kDeviceUnmappable` until the additional build option
+`-DINFINI_RT_ASCEND_HBM_BANDWIDTH_SCOPE_CONFIRMED=ON` is set after independently
+confirming the process cannot run in such an environment. This option does not
+replace the whole-device gate, detect VM/container changes or guarantee that
+the SDK implements type 10. Do not enable either assertion for unknown scope.
 
 HBM total/free bytes remain unimplemented: the A2 DCMI reference labels total
 as MB but does not specify the unit of `memory_usage` or binary/decimal MB;
-total minus used is also not a documented allocatable free-memory value.
-The reported HBM bandwidth utilization is not mapped to the reserved
-`MemoryBandwidthUtilRatio`, whose existing contract requires an explicitly
-identified capacity baseline. DCMI does not specify that baseline here. PCIe
-link generation, width, throughput and capacity remain unimplemented.
-
-ACL user ID -> ACL logical ID -> DCMI card/chip -> DCMI logical ID round trip
-is implemented, but it does not by itself prove vNPU/partition scope. These
-physical-chip metrics require whole-device scope to be independently verified;
-current code does not detect or reject every vNPU configuration. Do not use
-these results as partition-specific measurements. CANN 9.0 / 910B SDK compile
-and hardware verification remain outstanding.
+total minus used is not a documented allocatable free-memory value. The CANN
+`aclrtGetMemInfo` query is explicitly tied to the calling thread's selected
+device, and cannot satisfy this API's independent explicit-device contract.
+The stricter `MemoryBandwidthUtilRatio` is not used because DCMI does not
+specify its capacity baseline. PCIe link generation, width, throughput and
+capacity remain unimplemented.
 
 Sources: [A2 DCMI HBM](https://www.hiascend.com/doc_center/source/zh/HDK/2610/A2/A2DCMI/dcmi_050.html),
 [A2 DCMI utilization](https://www.hiascend.com/doc_center/source/zh/HDK/2610/A2/A2DCMI/dcmi_055.html),
@@ -49,7 +61,7 @@ Sources: [A2 DCMI HBM](https://www.hiascend.com/doc_center/source/zh/HDK/2610/A2
 `aclrtGetDeviceCount` and currently returns unsupported from `MemGetInfo`.
 Telemetry dispatch has an optional DCMI adapter. In addition to power and
 temperature, it provides chip name, PCI BDF, NPU utilization, HBM capacity used
-ratio, HBM frequency and AI Core frequency when SDK declarations and runtime
+ratio, HBM bandwidth utilization, HBM frequency and AI Core frequency when SDK declarations and runtime
 symbols are present. Other metrics return `kNotImplemented`.
 No Runtime or CRTP change is needed for this adapter.
 

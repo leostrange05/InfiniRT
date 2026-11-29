@@ -48,7 +48,7 @@ in a fixed 128-byte buffer. The supported NVML name and UUID fit this buffer.
 | DeviceUuid | string | Physical GPU UUID |
 | PciBusId | string | CUDA device PCI bus ID |
 | MemoryTotal, MemoryFree | uint64, B | Total and free device memory |
-| MemoryUsedRatio | double, ratio | `(total - free) / total`; may include driver reservations |
+| MemoryUsedRatio | double, ratio | Memory capacity used / total; NVIDIA derives `(total - free) / total`, which may include driver reservations. Ascend uses the vendor-reported HBM capacity percentage |
 | ComputeActiveRatio | double, ratio | Fraction of the NVML sample period with at least one kernel executing; not SM occupancy or remaining FLOPS |
 | MemoryActiveRatio | double, ratio | Fraction of the NVML sample period with global memory read/write activity; not memory bandwidth utilization |
 | ComputeUtilizationRatio | double, ratio | Vendor-reported device or primary compute-engine utilization. Backends need not use identical sampling; not occupancy, FLOPS utilization, or guaranteed remaining capacity |
@@ -78,8 +78,8 @@ corresponding theoretical capacity; the supplied output did not include an
 independent `nvidia-smi -q` link-state comparison.
 
 CPU telemetry is unsupported. The preliminary Ascend DCMI adapter supports
-power, temperature, chip name, PCI ID, NPU utilization, HBM used ratio and
-frequencies, subject to SDK declarations; it has not been built with the target
+power, temperature, chip name, PCI ID, NPU utilization, HBM used ratio,
+HBM bandwidth utilization and frequencies, subject to SDK declarations and explicit scope gates; it has not been built with the target
 SDK or tested on hardware. See [Ascend investigation](telemetry-ascend-probe.md).
 Cambricon, Hygon, T-Head and Mars telemetry adapters are unimplemented. Preliminary MTML, MXSML and IXML adapters are present, but have
 not been built against their full vendor runtime SDKs or tested on hardware.

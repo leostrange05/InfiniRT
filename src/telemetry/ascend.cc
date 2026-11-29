@@ -110,6 +110,10 @@ QueryStatus QueryAscend(const Device& device, const MetricRequest* requests,
   if (rc != 0 || card < 0 || chip < 0 || verified_logic != logic) {
     Fail(results, count, MetricStatus::kDeviceUnmappable, rc); return QueryStatus::kSuccess;
   }
+#ifndef INFINI_RT_ASCEND_WHOLE_DEVICE_CONFIRMED
+  // An ID round-trip alone does not distinguish a vNPU from its parent chip.
+  Fail(results, count, MetricStatus::kDeviceUnmappable, 0); return QueryStatus::kSuccess;
+#endif
   constexpr auto cache_size = static_cast<std::size_t>(MetricId::kMemoryUtilizationRatio) + 1;
   std::array<bool, cache_size> done{};
   std::array<MetricResult, cache_size> values{};
@@ -137,15 +141,37 @@ QueryStatus QueryAscend(const Device& device, const MetricRequest* requests,
         }
       }
 #ifdef INFINI_RT_DCMI_HAS_UTILIZATION
-      else if (id == MetricId::kComputeUtilizationRatio && dcmi.utilization) {
-        unsigned value = 0; called = true;
-#ifdef DCMI_UTILIZATION_RATE_NPU
-        constexpr int npu_type = DCMI_UTILIZATION_RATE_NPU;
-#else
-        constexpr int npu_type = 13; // Atlas A2 DCMI API: NPU overall utilization.
+      else if ((id == MetricId::kComputeUtilizationRatio || id == MetricId::kMemoryUsedRatio ||
+                id == MetricId::kMemoryUtilizationRatio) && dcmi.utilization) {
+#ifndef INFINI_RT_ASCEND_HBM_BANDWIDTH_SCOPE_CONFIRMED
+        if (id == MetricId::kMemoryUtilizationRatio) {
+          result.status = MetricStatus::kDeviceUnmappable;
+        } else
 #endif
-        status = dcmi.utilization(card, chip, npu_type, &value);
-        if (!status && value <= 100) { result.status = MetricStatus::kSuccess; result.type = ValueType::kDouble; result.double_value = value / 100.0; }
+        {
+          unsigned value = 0; called = true;
+#ifdef DCMI_UTILIZATION_RATE_NPU
+          constexpr int npu_type = DCMI_UTILIZATION_RATE_NPU;
+#else
+          constexpr int npu_type = 13; // Atlas A2 DCMI API: NPU overall utilization.
+#endif
+          // A2 DCMI defines type 6 as HBM capacity utilization and type 10 as
+          // HBM bandwidth utilization. Their sampling windows are unspecified.
+#ifdef DCMI_UTILIZATION_RATE_HBM
+          constexpr int memory_type = DCMI_UTILIZATION_RATE_HBM;
+#else
+          constexpr int memory_type = 6;
+#endif
+#ifdef DCMI_UTILIZATION_RATE_HBM_BANDWIDTH
+          constexpr int bandwidth_type = DCMI_UTILIZATION_RATE_HBM_BANDWIDTH;
+#else
+          constexpr int bandwidth_type = 10;
+#endif
+          const int type = id == MetricId::kComputeUtilizationRatio ? npu_type :
+              id == MetricId::kMemoryUsedRatio ? memory_type : bandwidth_type;
+          status = dcmi.utilization(card, chip, type, &value);
+          if (!status && value <= 100) { result.status = MetricStatus::kSuccess; result.type = ValueType::kDouble; result.double_value = value / 100.0; }
+        }
       }
 #endif
 #ifdef INFINI_RT_DCMI_HAS_FREQUENCY
@@ -157,14 +183,11 @@ QueryStatus QueryAscend(const Device& device, const MetricRequest* requests,
       }
 #endif
 #ifdef INFINI_RT_DCMI_HAS_HBM
-      else if ((id == MetricId::kMemoryUsedRatio || id == MetricId::kMemoryClock) && dcmi.hbm) {
+      else if (id == MetricId::kMemoryClock && dcmi.hbm) {
         if (!hbm_done) { hbm_done = true; hbm_rc = dcmi.hbm(card, chip, &hbm); hbm_time = Now(); }
         called = true; status = hbm_rc; result.observation_time_ns = hbm_time;
-        if (!status && id == MetricId::kMemoryClock) {
+        if (!status) {
           result.status = MetricStatus::kSuccess; result.type = ValueType::kUint64; result.uint64_value = hbm.freq;
-        } else if (!status && hbm.memory_size && hbm.memory_usage <= hbm.memory_size) {
-          result.status = MetricStatus::kSuccess; result.type = ValueType::kDouble;
-          result.double_value = static_cast<double>(hbm.memory_usage) / hbm.memory_size;
         }
       }
 #endif

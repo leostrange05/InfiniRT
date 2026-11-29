@@ -122,6 +122,7 @@ QueryStatus Query(const Device& device, const MetricRequest* requests,
       if (!Known(requests[i].id)) continue;
       if (requests[i].id == MetricId::kPowerUsage || requests[i].id == MetricId::kChipTemperature ||
           requests[i].id == MetricId::kComputeUtilizationRatio || requests[i].id == MetricId::kMemoryUsedRatio ||
+          requests[i].id == MetricId::kMemoryUtilizationRatio ||
           requests[i].id == MetricId::kMemoryClock || requests[i].id == MetricId::kCoreClock || requests[i].id == MetricId::kDeviceName ||
           requests[i].id == MetricId::kPciBusId) {
 #if defined(INFINI_RT_HAS_ASCEND_DCMI)
