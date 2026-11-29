@@ -63,6 +63,36 @@ capacity, excludes protocol overhead from that capacity, and is not measured
 bus busy time or a guarantee of remaining bandwidth. The MTML 2.4 public API
 does not document a PCIe throughput query.
 
+## MetaX HBM and MetaXLink investigation
+
+The public [MXSML header](https://github.com/MetaX-MACA/go-mxsml/blob/a68fdda/pkg/mxsml/MxSml.h)
+declares `mxSmlGetHbmBandWidth` as a device-index query returning two signed
+fields, `hbmBandwidthReqTotal` and `hbmBandwidthRespTotal`, in MBytes/s.
+The [official exporter](https://github.com/MetaX-MACA/mxExporter/blob/99fc48a/mx_exporter/gpu_monitor.py)
+publishes `hbmBandwidthRespTotal` from the **die-level**
+`mxSmlGetDieHbmBandWidth` as HBM throughput; its
+[metric definition](https://github.com/MetaX-MACA/mxExporter/blob/99fc48a/mx_exporter/default-counters.csv)
+uses MB/s and a die label. These sources do not define which field is HBM read
+or write, nor prove the device-index result's aggregation across dies. The
+available public metrics require separate device-level read and write bytes/s,
+so neither field is mapped to them. The reported rates appear to be throughput,
+but sample window, accounting scope, and device coverage remain unspecified.
+
+`mxSmlGetMetaXLinkBandwidth` reports per-link signed request and response
+bandwidth in MBytes/s, selected by `Input` or `Target` and an in/out array
+length. The exporter labels **requestBandwidth** for Input as RX and Target as
+TX, per link; it does not export responseBandwidth as part of these values.
+The header and exporter do not establish whether the request field alone
+represents all bytes in each direction, the meaning of the response field, or
+the correct device-wide aggregation across links. `mxSmlGetMetaXLinkTrafficStat`
+returns request/response DNOC performance counts in bytes per link, and the
+exporter labels the request counts as RX/TX totals; reset, wrap and timing
+semantics are not specified. `mxSmlGetMetaXLinkRemoteInfo` reports a link's
+remote device ID and BDF, not traffic. These interfaces and model support have
+not been verified on hardware. In particular, the existing `kNvlink*` IDs name
+NVIDIA NVLink and must not be repurposed for MetaXLink. No generic interconnect
+metric currently exists; these SDK calls remain unimplemented in InfiniRT.
+
 ## Identity and constraints
 
 * Moore: obtain the Runtime UUID and PCI bus ID without selecting a device;
