@@ -36,7 +36,7 @@ int main() {
 
 For an optional example, configure `INFINI_RT_BUILD_TELEMETRY_EXAMPLE=ON`
 and run `infinirt_telemetry_example 0 --backend=nvidia`. Other supported
-backend arguments are `moore`, `metax`, `iluvatar` and `ascend`.
+backend arguments are `moore`, `metax`, `iluvatar`, `ascend` and `hygon`.
 
 ## API Reference
 
@@ -90,17 +90,17 @@ calls in a batch do not form an atomic snapshot.
 `Yes` means implemented, conditional on the SDK, device and permissions;
 it does not imply hardware validation. `—` means not implemented.
 
-| Metric group | NVIDIA | Moore Threads | MetaX | Iluvatar | Ascend |
-| --- | --- | --- | --- | --- | --- |
-| Name / UUID / PCI ID | Yes | Yes | Yes | Yes | Name / PCI ID only |
-| Memory total / free / used ratio | Yes | Yes | Yes | Yes | Yes, HBM |
-| Compute utilization | Yes | Yes | Yes | Yes | Yes, NPU |
-| Memory utilization | Yes | — | — | Yes | Yes, HBM bandwidth |
-| Compute / memory active-time ratios | Yes | — | — | — | — |
-| Core / memory clock, power, temperature | Yes | Yes | Yes | Yes | Yes |
-| Power limit | Yes | — | — | — | — |
-| PCIe generation / width / capacity | Yes | Yes | Yes | Yes | — |
-| PCIe TX/RX throughput / ratios | Yes | — | Yes | Yes | — |
+| Metric group | NVIDIA | Moore Threads | MetaX | Iluvatar | Ascend | Hygon |
+| --- | --- | --- | --- | --- | --- | --- |
+| Name / UUID / PCI ID | Yes | Yes | Yes | Yes | Name / PCI ID only | Name / PCI ID only |
+| Memory total / free / used ratio | Yes | Yes | Yes | Yes | Yes, HBM | Yes, VRAM |
+| Compute utilization | Yes | Yes | Yes | Yes | Yes, NPU | Yes, device busy |
+| Memory utilization | Yes | — | — | Yes | Yes, HBM bandwidth | Yes, memory busy |
+| Compute / memory active-time ratios | Yes | — | — | — | — | — |
+| Core / memory clock, power, temperature | Yes | Yes | Yes | Yes | Yes | Yes |
+| Power limit | Yes | — | — | — | — | Yes |
+| PCIe generation / width / capacity | Yes | Yes | Yes | Yes | — | Yes |
+| PCIe TX/RX throughput / ratios | Yes | — | Yes | Yes | — | — |
 
 NVIDIA uses NVML utilization for both the generic and NVML active-time
 metrics. MTML compute utilization represents the graphics core, which can
@@ -108,6 +108,18 @@ include compute workloads. MetaX's GPU utilization has an undocumented
 sampling method. Iluvatar uses its IXML utilization fields. Ascend's generic
 memory metric uses DCMI HBM bandwidth utilization, not HBM capacity or
 active-time utilization.
+
+Hygon RSMI reports device busy time when any sub-block is working; this is a
+coarse device-level proxy, not necessarily compute-only utilization. Its memory
+busy percentage is documented as time during which device memory is in use;
+it is not capacity occupancy or measured bandwidth. VRAM free is total minus
+used. RSMI system and memory clocks are converted from Hz, average power and
+power cap from microwatts, and edge temperature from millidegrees Celsius.
+PCIe generation comes from the current transfer rate, not the frequency-array
+index. RSMI's PCIe throughput header describes bytes over one second, but the
+official HCU DCGM code multiplies those values by maximum packet size. Until
+the discrepancy is resolved, PCIe throughput and ratios are not implemented.
+RSMI's integer unique ID is not exposed as a UUID.
 
 NVIDIA PCIe throughput uses the NVML KB/s contract, interpreted as 1000 B/s
 per KB/s, with a documented 20 ms interval. Iluvatar IXML KB/s and MetaX
@@ -119,7 +131,7 @@ as units of 1024² bytes. That convention and device scope require validation
 against the target SDK and `npu-smi`. Its capacity ratio uses the separately
 reported, percentage-resolution DCMI type 6 value.
 
-CPU telemetry metrics are unsupported. Cambricon, Hygon, T-Head and Mars
+CPU telemetry metrics are unsupported. Cambricon, T-Head and Mars
 telemetry adapters are not implemented. Basic NVIDIA metrics and PCIe link
 capacity were previously checked on A100; the current code and newer PCIe
 throughput implementation require regression. The other adapters have not
@@ -147,10 +159,13 @@ zero when unknown; a cached PCI ID keeps its original observation time.
 `hardware_sample_time_ns` and `sampling_window_ns` are zero when unknown.
 NVIDIA PCIe throughput reports the documented 20 ms window. NVML utilization
 has a device-dependent window; exact sample time and freshness are unavailable.
-Query frequency is not the hardware refresh frequency.
+Query frequency is not the hardware refresh frequency. The official HCU
+exporter reports approximately one second per RSMI device busy query on its
+measured environment; real overhead and sampling behavior vary by driver and
+device. Request only required metrics on latency-sensitive paths.
 
 Calls with independent output arrays may run concurrently. The NVIDIA handle
-cache uses a mutex only for mapping; Moore, MetaX and Iluvatar serialize queries
+cache uses a mutex only for mapping; Moore, MetaX, Iluvatar and Hygon serialize queries
 on the same mapped device. Ascend does not add per-device serialization;
 concurrent DCMI behavior requires target SDK validation. Vendor libraries and
 successful mappings are retained for process lifetime to avoid teardown races;
@@ -163,7 +178,7 @@ allocate host memory; there is no background sampling thread.
 Telemetry is part of `infinirt` for every build. Management headers are private
 and management libraries are loaded dynamically; they are not required by an
 installed consumer. `INFINI_RT_ENABLE_NVML=OFF` disables the NVIDIA adapter.
-Optional MTML, MXSML, IXML and DCMI headers are detected at configuration time;
+Optional MTML, MXSML, IXML, DCMI and RSMI headers are detected at configuration time;
 a missing adapter does not disable the existing Runtime. Their per-metric
 symbols are resolved at runtime. Some SDK compatibility checks require a set
 of declarations before compiling the adapter, even if an individual metric
@@ -181,6 +196,7 @@ headers (the two MetaX headers may be in the same directory):
 | `INFINI_RT_MXSML_EX_INCLUDE_DIR` | `MxSmlExtension.h` |
 | `INFINI_RT_IXML_INCLUDE_DIR` | `ixml.h`, or `api.h` when the directory is explicitly supplied |
 | `INFINI_RT_DCMI_INCLUDE_DIR` | `dcmi_interface_api.h` |
+| `INFINI_RT_RSMI_INCLUDE_DIR` | `rocm_smi.h` and its SDK dependencies |
 
 For example, add `-DINFINI_RT_DCMI_INCLUDE_DIR=/path/to/dcmi/include` to the
 Ascend CMake configuration. Runtime SDK paths and libraries still follow the
@@ -191,6 +207,18 @@ rejects MIG-enabled or unverifiable devices. Moore checks UUID, PCI identity,
 active virtual devices and MPC state. MetaX checks Runtime UUID against exactly
 one non-virtual MXSML device and validates the management handle UUID. These
 identity rules must be checked with the deployed SDK.
+
+Hygon matches CUDA-visible PCI identities to exactly one RSMI PCI identity and
+rejects duplicate BDFs and nonzero partition IDs. Neither check proves physical
+device scope across virtual-device mechanisms. Hygon therefore returns
+`kDeviceUnmappable` by default; set `INFINI_RT_HYGON_WHOLE_DEVICE_CONFIRMED=ON`
+only after independently confirming every queried device is an unpartitioned
+whole physical device. Recheck after topology or visibility changes. The SDK
+headers are private, and `librocm_smi64.so` is dynamically loaded; it must be
+in the loader search path, for example via an existing DTK environment.
+The reference [RSMI declarations](https://github.com/HYGON-AI/hcu-dcgm/blob/02824fe989092bea7ce37dc48135b18fe2a1250d/pkg/dcgm/include/rocm_smi.h)
+come from HCU DCGM commit `02824fe989092bea7ce37dc48135b18fe2a1250d`.
+Target DTK build and hardware validation remain necessary.
 
 Iluvatar cannot reliably detect partitions and returns `kDeviceUnmappable` by
 default. Set `INFINI_RT_IXML_WHOLE_DEVICE_CONFIRMED=ON` only after confirming

@@ -33,6 +33,18 @@ inline bool Deferred(MetricId id) {
   }
 }
 inline bool VendorCandidate(Device::Type type, MetricId id) {
+  if (type == Device::Type::kHygon) {
+    switch (id) {
+      case MetricId::kDeviceName: case MetricId::kPciBusId:
+      case MetricId::kMemoryTotal: case MetricId::kMemoryFree: case MetricId::kMemoryUsedRatio:
+      case MetricId::kComputeUtilizationRatio: case MetricId::kMemoryUtilizationRatio:
+      case MetricId::kCoreClock: case MetricId::kMemoryClock: case MetricId::kPowerUsage:
+      case MetricId::kPowerLimit: case MetricId::kChipTemperature:
+      case MetricId::kPcieLinkGeneration: case MetricId::kPcieLinkWidth:
+      case MetricId::kPcieLinkPayloadCapacity: return true;
+      default: return false;
+    }
+  }
   if (type == Device::Type::kAscend) {
     switch (id) {
       case MetricId::kPowerUsage: case MetricId::kChipTemperature:

@@ -7,5 +7,6 @@ QueryStatus QueryAscend(const Device&, const MetricRequest*, std::size_t, Metric
 QueryStatus QueryMoore(const Device&, const MetricRequest*, std::size_t, MetricResult*);
 QueryStatus QueryIluvatar(const Device&, const MetricRequest*, std::size_t, MetricResult*);
 QueryStatus QueryMetax(const Device&, const MetricRequest*, std::size_t, MetricResult*);
+QueryStatus QueryHygon(const Device&, const MetricRequest*, std::size_t, MetricResult*);
 }
 #endif
