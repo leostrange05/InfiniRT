@@ -54,8 +54,8 @@ int main(int argc, char** argv) {
   const tel::MetricRequest single[] = {{tel::MetricId::kMemoryFree}};
   const tel::MetricRequest batch[] = {
       {tel::MetricId::kMemoryTotal}, {tel::MetricId::kMemoryFree},
-      {tel::MetricId::kMemoryUsedRatio}, {tel::MetricId::kComputeActiveRatio},
-      {tel::MetricId::kMemoryActiveRatio}, {tel::MetricId::kCoreClock},
+      {tel::MetricId::kMemoryUsedRatio}, {tel::MetricId::kComputeUtilizationRatio},
+      {tel::MetricId::kMemoryUtilizationRatio}, {tel::MetricId::kCoreClock},
       {tel::MetricId::kMemoryClock}, {tel::MetricId::kPowerUsage},
       {tel::MetricId::kChipTemperature}};
   std::cout << std::fixed << std::setprecision(2);

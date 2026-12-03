@@ -65,7 +65,7 @@ void* dlsym(void*, const char* name) {
 int main(int argc, char** argv) {
   if (argc > 1) mode = argv[1];
   MetricRequest requests[] = {{MetricId::kPowerUsage}, {MetricId::kChipTemperature},
-                              {MetricId::kPowerUsage}, {MetricId::kMemoryReadThroughput}};
+                              {MetricId::kPowerUsage}, {MetricId::kDeviceUuid}};
   MetricResult results[4]{};
   if (Query(Device{Device::Type::kAscend, 1}, requests, 4, results) != QueryStatus::kSuccess) return 1;
   if (mode == "scope") return results[0].status == MetricStatus::kDeviceUnmappable && power_count == 0 ? 0 : 13;

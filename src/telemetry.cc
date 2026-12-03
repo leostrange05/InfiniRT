@@ -8,7 +8,6 @@
 namespace infini::rt::telemetry {
 namespace {
 using detail::Known;
-using detail::Deferred;
 using detail::VendorCandidate;
 bool Enabled(Device::Type type) {
   switch (type) {
@@ -149,13 +148,11 @@ QueryStatus Query(const Device& device, const MetricRequest* requests,
     if (cudaGetDeviceCount(&device_count) != cudaSuccess) return QueryStatus::kError;
     if (device.index() >= device_count) return QueryStatus::kInvalidDevice;
 #endif
-    for (std::size_t i = 0; i < count; ++i)
-      if (Deferred(requests[i].id)) results[i].status = MetricStatus::kNotImplemented;
 #ifdef INFINI_RT_HAS_NVML
     return detail::QueryNvidia(device, requests, count, results);
 #else
     for (std::size_t i = 0; i < count; ++i)
-      if (Known(requests[i].id) && !Deferred(requests[i].id))
+      if (Known(requests[i].id))
         results[i].status = MetricStatus::kLibraryUnavailable;
     return QueryStatus::kSuccess;
 #endif

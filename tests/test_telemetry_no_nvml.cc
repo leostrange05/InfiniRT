@@ -12,9 +12,9 @@ int main() {
       result.status == MetricStatus::kLibraryUnavailable, "missing NVML headers");
   t.Expect(Query(Device{Device::Type::kNvidia, 2}, &request, 1, &result) == QueryStatus::kInvalidDevice,
       "invalid device without NVML headers");
-  request.id = MetricId::kComputeUnitActiveRatio;
+  request.id = static_cast<MetricId>(21);
   t.Expect(Query(Device{Device::Type::kNvidia}, &request, 1, &result) == QueryStatus::kSuccess &&
-      result.status == MetricStatus::kNotImplemented, "deferred metric without NVML");
+      result.status == MetricStatus::kNotSupported, "unknown metric without NVML");
   request.id = MetricId::kPcieTxThroughput;
   t.Expect(Query(Device{Device::Type::kNvidia}, &request, 1, &result) == QueryStatus::kSuccess &&
       result.status == MetricStatus::kLibraryUnavailable, "PCIe unavailable without NVML");

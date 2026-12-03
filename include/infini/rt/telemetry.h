@@ -7,37 +7,28 @@
 
 namespace infini::rt::telemetry {
 
-// V1 enum values and structures are ABI-frozen. Add metric IDs without changing
-// existing values; use new types and a new entry point for layout changes.
 // Values are per explicitly requested device. Names and UUIDs are strings;
 // capacities are bytes; clocks are MHz; temperatures are degrees Celsius;
 // powers are watts; throughput and link capacity are bytes/second; utilization
 // and bandwidth ratios are doubles. PCIe TX/RX are device-relative. The link
 // capacity is theoretical, after line encoding and before protocol overhead.
-// ComputeActiveRatio and MemoryActiveRatio are activity-time ratios, not
-// occupancy or byte bandwidth. See telemetry.md for per-backend semantics and
-// the definitions of reserved metrics.
+// See telemetry.md for per-backend semantics.
 enum class MetricId : std::uint32_t {
   kDeviceName = 1, kDeviceUuid = 2, kPciBusId = 3,
   kMemoryTotal = 4, kMemoryFree = 5, kMemoryUsedRatio = 6,
-  kComputeActiveRatio = 7, kMemoryActiveRatio = 8, kCoreClock = 9,
-  kMemoryClock = 10, kPcieTxThroughput = 11, kPcieRxThroughput = 12,
-  kPowerUsage = 13, kChipTemperature = 14, kPowerLimit = 15,
-  kPcieLinkGeneration = 16, kPcieLinkWidth = 17,
-  kPcieLinkPayloadCapacity = 18,
-  kComputeUnitActiveRatio = 19, kComputeUnitOccupancyRatio = 20,
-  kTensorActiveRatio = 21, kMemoryControllerActiveRatio = 22,
-  kMemoryBandwidthUtilRatio = 23, kMemoryReadThroughput = 24,
-  kMemoryWriteThroughput = 25, kPcieTxBandwidthRatio = 26,
-  kPcieRxBandwidthRatio = 27, kNvlinkTxThroughput = 28,
-  kNvlinkRxThroughput = 29,
+  kCoreClock = 7, kMemoryClock = 8,
+  kPcieTxThroughput = 9, kPcieRxThroughput = 10,
+  kPowerUsage = 11, kChipTemperature = 12, kPowerLimit = 13,
+  kPcieLinkGeneration = 14, kPcieLinkWidth = 15,
+  kPcieLinkPayloadCapacity = 16, kPcieTxBandwidthRatio = 17,
+  kPcieRxBandwidthRatio = 18,
   // Vendor-reported device or principal compute-engine utilization, 0–1.
   // The engine and sampling semantics are backend-specific; this is not
   // occupancy, achieved FLOPS, or a measure of remaining compute capacity.
-  kComputeUtilizationRatio = 30,
+  kComputeUtilizationRatio = 19,
   // Vendor-reported memory-access activity/resource utilization, 0–1.
   // Never use this for memory capacity consumption or inferred byte throughput.
-  kMemoryUtilizationRatio = 31,
+  kMemoryUtilizationRatio = 20,
 };
 enum class QueryStatus : std::uint32_t {
   kSuccess = 0, kInvalidArgument = 1, kInvalidDevice = 2, kError = 3,

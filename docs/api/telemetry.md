@@ -55,8 +55,8 @@ Strings are NUL-terminated in the fixed 128-byte field.
 
 ## Metric Definitions
 
-IDs and layout are frozen. `uint64` values use `uint64_value`, ratios and power
-use `double_value`, and strings use `string_value`. Ratios are fractions,
+`uint64` values use `uint64_value`, ratios and power use `double_value`, and
+strings use `string_value`. Ratios are fractions,
 except that PCIe throughput/capacity ratios can exceed one.
 
 | Metric ID (`k` prefix) | Type / unit | Meaning |
@@ -64,8 +64,6 @@ except that PCIe throughput/capacity ratios can exceed one.
 | DeviceName, DeviceUuid, PciBusId | string | Device name, vendor UUID, and PCI address; Ascend name is the DCMI chip name |
 | MemoryTotal, MemoryFree | uint64, B | Device memory total and free capacity; free does not guarantee allocatable memory |
 | MemoryUsedRatio | double, ratio | Capacity used / total; reservations and rounding depend on backend |
-| ComputeActiveRatio | double, ratio | Fraction of NVML's sample interval with at least one GPU kernel executing |
-| MemoryActiveRatio | double, ratio | Fraction of NVML's sample interval with global memory read/write activity, not bytes/s |
 | ComputeUtilizationRatio | double, ratio | Vendor-reported device or principal compute-engine utilization; not occupancy, FLOPS or remaining compute capacity |
 | MemoryUtilizationRatio | double, ratio | Vendor-reported memory-access activity or resource utilization, not capacity consumption or measured bytes/s |
 | CoreClock, MemoryClock | uint64, MHz | Current compute core and memory clock; Ascend CoreClock is AI Core |
@@ -75,10 +73,6 @@ except that PCIe throughput/capacity ratios can exceed one.
 | PcieLinkGeneration, PcieLinkWidth | uint64 | Current negotiated generation and lane count |
 | PcieLinkPayloadCapacity | uint64, B/s | One-direction theoretical line capacity after physical encoding and before protocol overhead, Gen 1–5 |
 | PcieTxBandwidthRatio, PcieRxBandwidthRatio | double, ratio | Throughput divided by the theoretical one-direction encoded capacity |
-| ComputeUnitActiveRatio, ComputeUnitOccupancyRatio, TensorActiveRatio | double, ratio | Reserved for separately defined measured compute activity and occupancy; not implemented |
-| MemoryControllerActiveRatio, MemoryBandwidthUtilRatio | double, ratio | Reserved for measured controller activity and throughput against a defined capacity baseline; not implemented |
-| MemoryReadThroughput, MemoryWriteThroughput | uint64, B/s | Reserved for measured device-memory bytes/s by direction; not implemented |
-| NvlinkTxThroughput, NvlinkRxThroughput | uint64, B/s | Reserved for NVLink traffic by direction; not implemented |
 
 PCIe Gen 1–2 uses 8b/10b, Gen 3–5 uses 128b/130b; Gen 6+ is not
 converted. Capacity and throughput are not guaranteed available bandwidth.
@@ -96,25 +90,33 @@ it does not imply hardware validation. `—` means not implemented.
 | Memory total / free / used ratio | Yes | Yes | Yes | Yes | Yes, HBM | Yes, VRAM |
 | Compute utilization | Yes | Yes | Yes | Yes | Yes, NPU | Yes, device busy |
 | Memory utilization | Yes | — | — | Yes | Yes, HBM bandwidth | Yes, memory busy |
-| Compute / memory active-time ratios | Yes | — | — | — | — | — |
 | Core / memory clock, power, temperature | Yes | Yes | Yes | Yes | Yes | Yes |
 | Power limit | Yes | — | — | — | — | Yes |
 | PCIe generation / width / capacity | Yes | Yes | Yes | Yes | — | Yes |
 | PCIe TX/RX throughput / ratios | Yes | — | Yes | Yes | — | — |
 
-NVIDIA uses NVML utilization for both the generic and NVML active-time
-metrics. MTML compute utilization represents the graphics core, which can
-include compute workloads. MetaX's GPU utilization has an undocumented
-sampling method. Iluvatar uses its IXML utilization fields. Ascend's generic
-memory metric uses DCMI HBM bandwidth utilization, not HBM capacity or
-active-time utilization.
+The `MemoryUtilizationRatio` metric uses vendor-specific measurements:
+
+| Backend | Measurement |
+| --- | --- |
+| NVIDIA | Fraction of the NVML sample period with global memory reads or writes. |
+| Ascend | DCMI HBM bandwidth utilization; the sampling window is unspecified. |
+| Hygon | RSMI percentage of time device memory is in use; the sampling window is unspecified. |
+| Iluvatar | IXML memory utilization; its detailed definition and sampling window require verification. |
+| Moore Threads, MetaX | Not implemented. |
+
+The metric is intended to describe memory activity or resource use, rather than
+capacity usage. Values and sampling windows may differ across backends.
+
+NVIDIA compute utilization is the fraction of the NVML sample period with at
+least one kernel executing. MTML compute utilization represents the graphics
+core, which can include compute workloads. MetaX's GPU utilization sampling
+method is undocumented.
 
 Hygon RSMI reports device busy time when any sub-block is working; this is a
-coarse device-level proxy, not necessarily compute-only utilization. Its memory
-busy percentage is documented as time during which device memory is in use;
-it is not capacity occupancy or measured bandwidth. VRAM free is total minus
-used. RSMI system and memory clocks are converted from Hz, average power and
-power cap from microwatts, and edge temperature from millidegrees Celsius.
+coarse device-level proxy, not necessarily compute-only utilization. VRAM free
+is total minus used. RSMI clocks are converted from Hz, power from microwatts,
+and edge temperature from millidegrees Celsius.
 PCIe generation comes from the current transfer rate, not the frequency-array
 index. RSMI's PCIe throughput header describes bytes over one second, but the
 official HCU DCGM code multiplies those values by maximum packet size. Until
@@ -216,8 +218,7 @@ only after independently confirming every queried device is an unpartitioned
 whole physical device. Recheck after topology or visibility changes. The SDK
 headers are private, and `librocm_smi64.so` is dynamically loaded; it must be
 in the loader search path, for example via an existing DTK environment.
-The reference [RSMI declarations](https://github.com/HYGON-AI/hcu-dcgm/blob/02824fe989092bea7ce37dc48135b18fe2a1250d/pkg/dcgm/include/rocm_smi.h)
-come from HCU DCGM commit `02824fe989092bea7ce37dc48135b18fe2a1250d`.
+See the [RSMI declarations](https://github.com/HYGON-AI/hcu-dcgm/blob/02824fe989092bea7ce37dc48135b18fe2a1250d/pkg/dcgm/include/rocm_smi.h).
 Target DTK build and hardware validation remain necessary.
 
 Iluvatar cannot reliably detect partitions and returns `kDeviceUnmappable` by
@@ -230,11 +231,3 @@ passthrough VMs and their containers, so Ascend memory utilization also requires
 `INFINI_RT_ASCEND_HBM_BANDWIDTH_SCOPE_CONFIRMED=ON`, only after independently
 excluding those environments. These build settings are assertions, not
 runtime detection; re-evaluate them after deployment changes.
-
-## Compatibility
-
-V1 C++ enum values, structures and array element layouts are ABI-frozen. New
-IDs can be appended; changing a structure, stride, existing value or meaning
-requires a versioned type and query entry point. The C++ ABI and toolchain
-requirements are the same as for the existing InfiniRT library. The public
-header can be included independently and does not include management SDKs.

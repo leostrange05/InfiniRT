@@ -255,24 +255,18 @@ class Batch {
       } else Double(MetricId::kMemoryUsedRatio, mem.total ? double(mem.total - mem.free) / double(mem.total) : 0.0);
       return;
     }
-    if (id == MetricId::kComputeActiveRatio || id == MetricId::kMemoryActiveRatio ||
-        id == MetricId::kComputeUtilizationRatio || id == MetricId::kMemoryUtilizationRatio) {
+    if (id == MetricId::kComputeUtilizationRatio || id == MetricId::kMemoryUtilizationRatio) {
       nvmlUtilization_t util{};
       auto s = nvml_.utilization ? nvml_.utilization(device_, &util) : NVML_ERROR_FUNCTION_NOT_FOUND;
       auto t = Now();
-      Set(MetricId::kComputeActiveRatio, s, t); Set(MetricId::kMemoryActiveRatio, s, t);
       Set(MetricId::kComputeUtilizationRatio, s, t); Set(MetricId::kMemoryUtilizationRatio, s, t);
       if (s == NVML_SUCCESS && !ValidPercent(util.gpu)) {
-        results_[static_cast<unsigned>(MetricId::kComputeActiveRatio)].status = MetricStatus::kQueryFailed;
         results_[static_cast<unsigned>(MetricId::kComputeUtilizationRatio)].status = MetricStatus::kQueryFailed;
       }
       if (s == NVML_SUCCESS && !ValidPercent(util.memory)) {
-        results_[static_cast<unsigned>(MetricId::kMemoryActiveRatio)].status = MetricStatus::kQueryFailed;
         results_[static_cast<unsigned>(MetricId::kMemoryUtilizationRatio)].status = MetricStatus::kQueryFailed;
       }
-      Double(MetricId::kComputeActiveRatio, PercentRatio(util.gpu));
       Double(MetricId::kComputeUtilizationRatio, PercentRatio(util.gpu));
-      Double(MetricId::kMemoryActiveRatio, PercentRatio(util.memory));
       Double(MetricId::kMemoryUtilizationRatio, PercentRatio(util.memory)); return;
     }
     if (id == MetricId::kDeviceName || id == MetricId::kDeviceUuid) {

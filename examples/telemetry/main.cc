@@ -12,7 +12,6 @@ constexpr Description metrics[] = {
   {MetricId::kDeviceName,"DeviceName",""}, {MetricId::kDeviceUuid,"DeviceUuid",""},
   {MetricId::kPciBusId,"PciBusId",""}, {MetricId::kMemoryTotal,"MemoryTotal","B"},
   {MetricId::kMemoryFree,"MemoryFree","B"}, {MetricId::kMemoryUsedRatio,"MemoryUsedRatio","ratio"},
-  {MetricId::kComputeActiveRatio,"ComputeActiveRatio","ratio"}, {MetricId::kMemoryActiveRatio,"MemoryActiveRatio","ratio"},
   {MetricId::kComputeUtilizationRatio,"ComputeUtilizationRatio","ratio"},
   {MetricId::kMemoryUtilizationRatio,"MemoryUtilizationRatio","ratio"},
   {MetricId::kCoreClock,"CoreClock","MHz"}, {MetricId::kMemoryClock,"MemoryClock","MHz"},

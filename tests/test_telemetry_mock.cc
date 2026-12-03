@@ -141,7 +141,7 @@ int main(int argc, char** argv) {
     return t.ExitCode();
   }
   MetricRequest req[] = {{MetricId::kMemoryTotal}, {MetricId::kMemoryFree}, {MetricId::kMemoryUsedRatio},
-      {MetricId::kComputeActiveRatio}, {MetricId::kMemoryActiveRatio}, {MetricId::kMemoryFree},
+      {MetricId::kComputeUtilizationRatio}, {MetricId::kMemoryUtilizationRatio}, {MetricId::kMemoryFree},
       {MetricId::kCoreClock}, {MetricId::kChipTemperature}, {MetricId::kPowerLimit},
       {MetricId::kPowerUsage}, {MetricId::kPcieTxThroughput}, {static_cast<MetricId>(999)},
       {MetricId::kComputeUtilizationRatio}, {MetricId::kMemoryUtilizationRatio}};
@@ -186,8 +186,8 @@ int main(int argc, char** argv) {
   }
   t.Expect(out[0].uint64_value == 1000 && out[1].uint64_value == 1000, "memory");
   t.Expect(out[2].status == MetricStatus::kSuccess && out[2].double_value == 0, "zero used ratio");
-  t.Expect(out[3].status == MetricStatus::kSuccess && out[3].double_value == 0, "zero activity");
-  t.Expect(out[4].double_value == 0.75, "activity conversion");
+  t.Expect(out[3].status == MetricStatus::kSuccess && out[3].double_value == 0, "zero compute utilization");
+  t.Expect(out[4].double_value == 0.75, "memory utilization conversion");
   t.Expect(out[12].status == MetricStatus::kSuccess && out[12].double_value == 0.0 &&
            out[13].status == MetricStatus::kSuccess && out[13].double_value == 0.75 &&
            out[12].observation_time_ns == out[13].observation_time_ns, "generic utilization and shared sample");
@@ -217,20 +217,16 @@ int main(int argc, char** argv) {
   t.Expect(properties_calls == 1 && bus_calls == 1 && handle_calls == 1,
            "cached mapping avoids repeated CUDA and NVML lookups");
   MetricRequest unknown[] = {{static_cast<MetricId>(0)}, {static_cast<MetricId>(32)},
+                             {static_cast<MetricId>(21)}, {static_cast<MetricId>(22)},
                              {static_cast<MetricId>(std::numeric_limits<std::uint32_t>::max())}};
-  MetricResult unknown_results[3]{};
-  t.Expect(Query(gpu, unknown, 3, unknown_results) == QueryStatus::kSuccess &&
+  MetricResult unknown_results[5]{};
+  t.Expect(Query(gpu, unknown, 5, unknown_results) == QueryStatus::kSuccess &&
            unknown_results[0].status == MetricStatus::kNotSupported &&
            unknown_results[1].status == MetricStatus::kNotSupported &&
-           unknown_results[2].status == MetricStatus::kNotSupported,
+           unknown_results[2].status == MetricStatus::kNotSupported &&
+           unknown_results[3].status == MetricStatus::kNotSupported &&
+           unknown_results[4].status == MetricStatus::kNotSupported,
            "metric ID boundaries");
-  MetricRequest planned[] = {{MetricId::kComputeUnitActiveRatio},
-      {MetricId::kMemoryControllerActiveRatio}};
-  MetricResult planned_results[2]{};
-  t.Expect(Query(gpu, planned, 2, planned_results) == QueryStatus::kSuccess &&
-           planned_results[0].status == MetricStatus::kNotImplemented &&
-           planned_results[1].status == MetricStatus::kNotImplemented,
-           "unimplemented metrics have explicit status");
   MetricRequest rates[] = {{MetricId::kPcieRxThroughput}, {MetricId::kPcieRxBandwidthRatio},
                            {MetricId::kPcieRxThroughput}, {MetricId::kPcieTxBandwidthRatio}};
   MetricResult rate_results[4]{};
