@@ -65,9 +65,9 @@ except that PCIe throughput/capacity ratios can exceed one.
 | MemoryTotal, MemoryFree | uint64, B | Device memory total and free capacity; free does not guarantee allocatable memory |
 | MemoryUsedRatio | double, ratio | Capacity used / total; reservations and rounding depend on backend |
 | ComputeUtilizationRatio | double, ratio | Vendor-reported device or principal compute-engine utilization; not occupancy, FLOPS or remaining compute capacity |
-| MemoryUtilizationRatio | double, ratio | Vendor-reported memory-access activity or resource utilization, not capacity consumption or measured bytes/s |
-| CoreClock, MemoryClock | uint64, MHz | Current compute core and memory clock; Ascend CoreClock is AI Core |
-| PowerUsage, PowerLimit | double, W | Current power and configured power limit |
+| MemoryUtilizationRatio | double, ratio | Vendor-reported memory activity or resource utilization; see backend semantics below |
+| CoreClock, MemoryClock | uint64, MHz | Current core and memory clock; clock domains depend on the backend |
+| PowerUsage, PowerLimit | double, W | Reported power usage and configured power limit |
 | ChipTemperature | uint64, °C | Chip temperature |
 | PcieTxThroughput, PcieRxThroughput | uint64, B/s | Device-relative transmitted and received PCIe throughput |
 | PcieLinkGeneration, PcieLinkWidth | uint64 | Current negotiated generation and lane count |
@@ -102,26 +102,37 @@ The `MemoryUtilizationRatio` metric uses vendor-specific measurements:
 | NVIDIA | Fraction of the NVML sample period with global memory reads or writes. |
 | Ascend | DCMI HBM bandwidth utilization; the sampling window is unspecified. |
 | Hygon | RSMI percentage of time device memory is in use; the sampling window is unspecified. |
-| Iluvatar | IXML memory utilization; its detailed definition and sampling window require verification. |
+| Iluvatar | The public IXML binding header describes memory read/write active time; target verification is needed. |
 | Moore Threads, MetaX | Not implemented. |
 
 The metric is intended to describe memory activity or resource use, rather than
 capacity usage. Values and sampling windows may differ across backends.
 
 NVIDIA compute utilization is the fraction of the NVML sample period with at
-least one kernel executing. MTML compute utilization represents the graphics
-core, which can include compute workloads. MetaX's GPU utilization sampling
-method is undocumented.
+least one kernel executing. Moore Threads reports graphics core utilization;
+Hygon reports device busy time when any sub-block is working; Ascend reports
+NPU overall utilization; MetaX reports GPU utilization with an undocumented
+sampling method. The [IXML binding header](https://github.com/Deep-Spark/go-ixml/blob/master/gen/ixml/api.h)
+describes kernel and memory read/write active time over 1/6–1 second, but uses
+NVIDIA reference text; verify these semantics on the target device.
 
-Hygon RSMI reports device busy time when any sub-block is working; this is a
-coarse device-level proxy, not necessarily compute-only utilization. VRAM free
-is total minus used. RSMI clocks are converted from Hz, power from microwatts,
-and edge temperature from millidegrees Celsius.
-PCIe generation comes from the current transfer rate, not the frequency-array
-index. RSMI's PCIe throughput header describes bytes over one second, but the
-official HCU DCGM code multiplies those values by maximum packet size. Until
-the discrepancy is resolved, PCIe throughput and ratios are not implemented.
-RSMI's integer unique ID is not exposed as a UUID.
+Core clock domains differ: NVIDIA uses SM, Ascend uses AI Core, Hygon uses
+system clock, and Moore Threads uses graphics core clock. Temperature sensor
+locations can also differ: Hygon uses the edge sensor, while Moore Threads
+reports graphics core temperature. Memory clock interpretation may vary by SDK
+and should not be used alone to infer bandwidth.
+
+Hygon reports average power. NVIDIA reports instantaneous power on GA100 and
+older devices, and one-second average power on Ampere devices other than GA100
+and newer devices. NVIDIA and Moore Threads describe power usage as including
+the device and associated circuitry. Other sampling windows and sensor scopes
+require verification.
+
+Hygon VRAM free is total minus used. PCIe generation comes from the current
+transfer rate, not the frequency-array index. RSMI's PCIe throughput header
+describes bytes over one second, while HCU DCGM multiplies those values by
+maximum packet size. Throughput and ratios remain unimplemented. RSMI's integer
+unique ID is not exposed as a UUID.
 
 NVIDIA PCIe throughput uses the NVML KB/s contract, interpreted as 1000 B/s
 per KB/s, with a documented 20 ms interval. Iluvatar IXML KB/s and MetaX
