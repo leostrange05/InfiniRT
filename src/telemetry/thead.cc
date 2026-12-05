@@ -161,7 +161,7 @@ QueryStatus QueryThead(const Device& device, const MetricRequest* requests,
   int runtime_count = 0;
   if (cudaGetDeviceCount(&runtime_count) != cudaSuccess) return QueryStatus::kError;
   if (device.index() >= runtime_count) return QueryStatus::kInvalidDevice;
-#ifndef INFINI_RT_THEAD_WHOLE_DEVICE_CONFIRMED
+#ifndef INFINI_RT_THEAD_ASSUME_WHOLE
   // HGML may describe a parent card while the Runtime exposes a partition.
   // When the whole-device assumption is disabled, refuse the mapping.
   for (std::size_t i = 0; i < count; ++i)

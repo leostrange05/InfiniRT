@@ -166,7 +166,7 @@ QueryStatus QueryHygon(const Device& device, const MetricRequest* requests, std:
   int runtime_count = 0;
   if (cudaGetDeviceCount(&runtime_count) != cudaSuccess) return QueryStatus::kError;
   if (device.index() >= runtime_count) return QueryStatus::kInvalidDevice;
-#ifndef INFINI_RT_HYGON_WHOLE_DEVICE_CONFIRMED
+#ifndef INFINI_RT_HYGON_ASSUME_WHOLE
   for (std::size_t i = 0; i < count; ++i)
     if (Supported(requests[i].id)) results[i].status = MetricStatus::kDeviceUnmappable;
   return QueryStatus::kSuccess;

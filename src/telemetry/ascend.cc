@@ -103,7 +103,7 @@ QueryStatus QueryAscend(const Device& device, const MetricRequest* requests,
   if (rc != 0 || card < 0 || chip < 0 || verified_logic != logic) {
     Fail(results, count, MetricStatus::kDeviceUnmappable, rc); return QueryStatus::kSuccess;
   }
-#ifndef INFINI_RT_ASCEND_WHOLE_DEVICE_CONFIRMED
+#ifndef INFINI_RT_ASCEND_ASSUME_WHOLE
   // An ID round-trip alone does not distinguish a vNPU from its parent chip.
   Fail(results, count, MetricStatus::kDeviceUnmappable, 0); return QueryStatus::kSuccess;
 #endif
@@ -136,7 +136,7 @@ QueryStatus QueryAscend(const Device& device, const MetricRequest* requests,
 #ifdef INFINI_RT_DCMI_HAS_UTILIZATION
       else if ((id == MetricId::kComputeUtilizationRatio || id == MetricId::kMemoryUsedRatio ||
                 id == MetricId::kMemoryUtilizationRatio) && dcmi.utilization) {
-#ifndef INFINI_RT_ASCEND_HBM_BANDWIDTH_SCOPE_CONFIRMED
+#ifndef INFINI_RT_ASCEND_HBM_BW
         if (id == MetricId::kMemoryUtilizationRatio) {
           result.status = MetricStatus::kDeviceUnmappable;
         } else

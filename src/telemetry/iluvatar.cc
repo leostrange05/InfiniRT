@@ -100,10 +100,10 @@ QueryStatus QueryIluvatar(const Device& device, const MetricRequest* requests, s
   int total = 0;
   if (cudaGetDeviceCount(&total) != cudaSuccess) return QueryStatus::kError;
   if (device.index() >= total) return QueryStatus::kInvalidDevice;
-#ifndef INFINI_RT_IXML_WHOLE_DEVICE_CONFIRMED
+#ifndef INFINI_RT_IXML_ASSUME_WHOLE
   // IXML's published binding does not expose a documented partition-mode
-  // query. A shared device can report its parent's UUID, so fail closed until
-  // the deployment has independently confirmed whole-device scope.
+  // query. A shared device can report its parent's UUID. If the
+  // whole-device assumption is disabled, refuse the mapping.
   for (std::size_t i = 0; i < count; ++i)
     if (Supported(requests[i].id)) results[i].status = MetricStatus::kDeviceUnmappable;
   return QueryStatus::kSuccess;

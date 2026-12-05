@@ -237,10 +237,10 @@ identity rules must be checked with the deployed SDK.
 
 Hygon matches CUDA-visible PCI identities to exactly one RSMI PCI identity and
 rejects duplicate BDFs and nonzero partition IDs. Neither check proves physical
-device scope across virtual-device mechanisms. Hygon therefore returns
-`kDeviceUnmappable` by default; set `INFINI_RT_HYGON_WHOLE_DEVICE_CONFIRMED=ON`
-only after independently confirming every queried device is an unpartitioned
-whole physical device. Recheck after topology or visibility changes. The SDK
+device scope across all virtual-device mechanisms. The adapter assumes a whole
+physical device by default; set `INFINI_RT_HYGON_ASSUME_WHOLE=OFF` to refuse
+queries when that assumption is not justified. Recheck after topology or
+visibility changes. The SDK
 headers are private, and `librocm_smi64.so` is dynamically loaded; it must be
 in the loader search path, for example via an existing DTK environment.
 See the [RSMI declarations](https://github.com/HYGON-AI/hcu-dcgm/blob/02824fe989092bea7ce37dc48135b18fe2a1250d/pkg/dcgm/include/rocm_smi.h).
@@ -255,7 +255,7 @@ The runtime loader searches `libhgml.so.1` and `libhgml.so` using the standard
 loader path; arrange `LD_LIBRARY_PATH` through the matching SDK environment.
 The adapter matches the Runtime and HGML PCI addresses, rejects ambiguous or
 unreadable mappings, and does not infer management indices from Runtime indices.
-`INFINI_RT_THEAD_WHOLE_DEVICE_CONFIRMED` defaults to `ON`: the build assumes all
+`INFINI_RT_THEAD_ASSUME_WHOLE` defaults to `ON`: the build assumes all
 Runtime-visible devices are whole physical devices. This is an assumption, not
 partition detection. PCI matching cannot establish scope under MIG or SR-IOV;
 a partition might be rejected as ambiguous, or it might match a parent card and
@@ -286,16 +286,32 @@ ppu-smi
 ```
 
 Check that configuration reports `T-Head HGML adapter enabled`. Set
-`-DINFINI_RT_THEAD_WHOLE_DEVICE_CONFIRMED=OFF` to disable the assumption and
+`-DINFINI_RT_THEAD_ASSUME_WHOLE=OFF` to disable the assumption and
 return `kDeviceUnmappable` for all supported T-Head metrics.
 
-Iluvatar cannot reliably detect partitions and returns `kDeviceUnmappable` by
-default. Set `INFINI_RT_IXML_WHOLE_DEVICE_CONFIRMED=ON` only after confirming
-all queried devices are whole devices. Ascend validates the ACL/DCMI ID round
-trip but cannot detect all vNPUs. It likewise fails closed unless
-`INFINI_RT_ASCEND_WHOLE_DEVICE_CONFIRMED=ON` is set after independent
-whole-device confirmation. DCMI type 10 returns a meaningless zero in PCIe
-passthrough VMs and their containers, so Ascend memory utilization also requires
-`INFINI_RT_ASCEND_HBM_BANDWIDTH_SCOPE_CONFIRMED=ON`, only after independently
-excluding those environments. These build settings are assertions, not
-runtime detection; re-evaluate them after deployment changes.
+Iluvatar, Hygon, Ascend and T-Head assume whole physical devices by default.
+This avoids a separate build flag for ordinary whole-device deployments, but is
+not partition detection. Iluvatar cannot reliably detect partitions; Ascend's
+ACL/DCMI ID round trip does not distinguish every vNPU. When a Runtime device
+is a partition, a successful mapping may refer to the parent device and report
+whole-device metrics. Set the corresponding option to `OFF` to refuse such
+queries when whole-device scope is uncertain:
+
+| Backend | Whole-device assumption (default `ON`) |
+| --- | --- |
+| Iluvatar | `INFINI_RT_IXML_ASSUME_WHOLE` |
+| Hygon | `INFINI_RT_HYGON_ASSUME_WHOLE` |
+| Ascend | `INFINI_RT_ASCEND_ASSUME_WHOLE` |
+| T-Head | `INFINI_RT_THEAD_ASSUME_WHOLE` |
+
+Ascend HBM bandwidth utilization is also enabled by default through
+`INFINI_RT_ASCEND_HBM_BW=ON`. DCMI type 10 may return a meaningless zero in
+PCIe passthrough VMs and their containers; set it to `OFF` in these environments
+or when the metric scope is unknown. Re-evaluate the settings after deployment
+or visibility changes.
+
+The former `INFINI_RT_*_WHOLE_DEVICE_CONFIRMED` and
+`INFINI_RT_ASCEND_HBM_BANDWIDTH_SCOPE_CONFIRMED` names are no longer used.
+Values cached under those names do not control the new options. Existing builds
+that need the conservative behavior must explicitly set the corresponding new
+options to `OFF` or reconfigure a fresh build directory.
