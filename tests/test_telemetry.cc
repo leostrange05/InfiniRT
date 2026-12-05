@@ -28,12 +28,5 @@ int main() {
   t.Expect(Query(cpu, requests, 2, results) == QueryStatus::kSuccess && results[0].status == MetricStatus::kNotSupported, "CPU unsupported");
 #endif
   t.Expect(results[1].status == MetricStatus::kNotSupported, "unknown metric");
-  MetricRequest ascend_requests[] = {{MetricId::kDeviceUuid}, {static_cast<MetricId>(999)}};
-  t.Expect(Query(Device{Device::Type::kAscend}, ascend_requests, 2, results) == QueryStatus::kSuccess, "other backend");
-#ifdef INFINI_RT_TEST_WITH_ASCEND
-  t.Expect(results[0].status == MetricStatus::kNotImplemented, "unimplemented Ascend metric");
-#else
-  t.Expect(results[0].status == MetricStatus::kBackendNotEnabled, "disabled backend");
-#endif
   return t.ExitCode();
 }

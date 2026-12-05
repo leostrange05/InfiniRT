@@ -1,5 +1,78 @@
 # Optional, private telemetry backends. Included from src/CMakeLists.txt so
 # capability checks remain visible to the test directory.
+include("${PROJECT_SOURCE_DIR}/cmake/TelemetryHeaderSearch.cmake")
+
+# T-Head HGML is optional. Use its SDK declarations rather than reconstructing
+# the ABI: in particular, hgmlDevice_t and PCI structures differ from NVML.
+if(WITH_THEAD AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    option(INFINI_RT_THEAD_WHOLE_DEVICE_CONFIRMED
+        "Assert that CUDA-visible T-Head devices are whole physical devices" ON)
+    set(_infinirt_hgml_roots "${THEAD_CUDA_ROOT}/include" ${CUDAToolkit_INCLUDE_DIRS}
+        /usr/local/PPU_SDK/include)
+    if(DEFINED ENV{PPU_SDK_ROOT} AND NOT "$ENV{PPU_SDK_ROOT}" STREQUAL "")
+        list(APPEND _infinirt_hgml_roots "$ENV{PPU_SDK_ROOT}/include" "$ENV{PPU_SDK_ROOT}/targets")
+    endif()
+    list(APPEND _infinirt_hgml_roots /usr/local/PPU_SDK/targets)
+    find_path(INFINI_RT_HGML_INCLUDE_DIR hgml.h HINTS ${_infinirt_hgml_roots})
+    infinirt_find_header_recursive(INFINI_RT_HGML_INCLUDE_DIR NAMES hgml.h
+        ROOTS ${_infinirt_hgml_roots})
+    if(INFINI_RT_HGML_INCLUDE_DIR)
+        include(CheckCXXSourceCompiles)
+        set(_infinirt_saved_required_includes "${CMAKE_REQUIRED_INCLUDES}")
+        set(CMAKE_REQUIRED_INCLUDES "${INFINI_RT_HGML_INCLUDE_DIR};${CUDAToolkit_INCLUDE_DIRS}")
+        unset(INFINI_RT_HGML_SDK_COMPATIBLE CACHE)
+        check_cxx_source_compiles("#include <cuda_runtime_api.h>
+#include <hgml.h>
+#include <type_traits>
+int main() { hgmlDevice_t d{}; hgmlPciInfo_t p{}; (void)d; (void)p.busId[0];
+static_assert(std::is_array<decltype(p.busId)>::value);
+unsigned n{}; using A=decltype(hgmlInit()); using B=decltype(hgmlDeviceGetCount(&n));
+using C=decltype(hgmlDeviceGetHandleByIndex(n,&d)); using D=decltype(hgmlDeviceGetPciInfo(d,&p));
+return sizeof(A)+sizeof(B)+sizeof(C)+sizeof(D)+HGML_SUCCESS==0; }" INFINI_RT_HGML_SDK_COMPATIBLE)
+        if(INFINI_RT_HGML_SDK_COMPATIBLE)
+            foreach(_feature NAME MEMORY UTILIZATION CLOCK POWER TEMPERATURE)
+                if(_feature STREQUAL "NAME")
+                    set(_probe "hgmlDevice_t d{}; char b[8]{}; using F=decltype(hgmlDeviceGetName(d,b,8)); return sizeof(F)==0;")
+                elseif(_feature STREQUAL "MEMORY")
+                    set(_probe "hgmlDevice_t d{}; hgmlMemory_t m{}; using F=decltype(hgmlDeviceGetMemoryInfo(d,&m)); return sizeof(F)+m.total+m.free==0;")
+                elseif(_feature STREQUAL "UTILIZATION")
+                    set(_probe "hgmlDevice_t d{}; hgmlUtilization_t u{}; using F=decltype(hgmlDeviceGetUtilizationRates(d,&u)); return sizeof(F)+u.gpu+u.memory==0;")
+                elseif(_feature STREQUAL "CLOCK")
+                    set(_probe "hgmlDevice_t d{}; unsigned n{}; using F=decltype(hgmlDeviceGetClockInfo(d,HGML_CLOCK_SM,&n)); return sizeof(F)+HGML_CLOCK_MEM==0;")
+                elseif(_feature STREQUAL "POWER")
+                    set(_probe "hgmlDevice_t d{}; unsigned n{}; using F=decltype(hgmlDeviceGetPowerUsage(d,&n)); return sizeof(F)==0;")
+                else()
+                    set(_probe "hgmlDevice_t d{}; unsigned n{}; using F=decltype(hgmlDeviceGetTemperature(d,HGML_TEMPERATURE_GPU,&n)); return sizeof(F)==0;")
+                endif()
+                unset(INFINI_RT_HGML_HAS_${_feature} CACHE)
+                check_cxx_source_compiles("#include <hgml.h>\nint main() { ${_probe} }" INFINI_RT_HGML_HAS_${_feature})
+                if(INFINI_RT_HGML_HAS_${_feature})
+                    target_compile_definitions(infinirt PRIVATE INFINI_RT_HGML_HAS_${_feature}=1)
+                endif()
+            endforeach()
+            foreach(_error NOT_SUPPORTED NO_PERMISSION)
+                unset(INFINI_RT_HGML_HAS_ERROR_${_error} CACHE)
+                check_cxx_source_compiles("#include <hgml.h>\nint main() { return HGML_ERROR_${_error}; }" INFINI_RT_HGML_HAS_ERROR_${_error})
+                if(INFINI_RT_HGML_HAS_ERROR_${_error})
+                    target_compile_definitions(infinirt PRIVATE INFINI_RT_HGML_HAS_ERROR_${_error}=1)
+                endif()
+            endforeach()
+            target_sources(infinirt PRIVATE telemetry/thead.cc)
+            target_include_directories(infinirt BEFORE PRIVATE "${INFINI_RT_HGML_INCLUDE_DIR}")
+            target_compile_definitions(infinirt PRIVATE INFINI_RT_HAS_THEAD_HGML=1)
+            if(INFINI_RT_THEAD_WHOLE_DEVICE_CONFIRMED)
+                target_compile_definitions(infinirt PRIVATE INFINI_RT_THEAD_WHOLE_DEVICE_CONFIRMED=1)
+            endif()
+            target_link_libraries(infinirt PRIVATE ${CMAKE_DL_LIBS})
+            message(STATUS "InfiniRT telemetry: T-Head HGML adapter enabled (not hardware verified); whole-device assertion: ${INFINI_RT_THEAD_WHOLE_DEVICE_CONFIRMED}")
+        else()
+            message(STATUS "InfiniRT telemetry: HGML mapping declarations unavailable")
+        endif()
+        set(CMAKE_REQUIRED_INCLUDES "${_infinirt_saved_required_includes}")
+    else()
+        message(STATUS "InfiniRT telemetry: hgml.h not found; T-Head adapter unavailable")
+    endif()
+endif()
 
 if(WITH_HYGON AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     option(INFINI_RT_HYGON_WHOLE_DEVICE_CONFIRMED
@@ -7,6 +80,8 @@ if(WITH_HYGON AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_path(INFINI_RT_RSMI_INCLUDE_DIR rocm_smi.h
         HINTS "${DTK_ROOT}" "$ENV{DTK_ROOT}" /opt/hyhal
         PATH_SUFFIXES include/rocm_smi include rocm_smi/include)
+    infinirt_find_header_recursive(INFINI_RT_RSMI_INCLUDE_DIR
+        NAMES rocm_smi.h ROOTS "${DTK_ROOT}" "$ENV{DTK_ROOT}" /opt/hyhal)
     if(INFINI_RT_RSMI_INCLUDE_DIR)
         include(CheckCXXSourceCompiles)
         set(_infinirt_saved_required_includes "${CMAKE_REQUIRED_INCLUDES}")
@@ -65,6 +140,8 @@ endif()
 if(WITH_NVIDIA AND INFINI_RT_ENABLE_NVML AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_path(INFINI_RT_NVML_INCLUDE_DIR nvml.h
         HINTS ${CUDAToolkit_INCLUDE_DIRS})
+    infinirt_find_header_recursive(INFINI_RT_NVML_INCLUDE_DIR
+        NAMES nvml.h ROOTS ${CUDAToolkit_INCLUDE_DIRS})
     if(INFINI_RT_NVML_INCLUDE_DIR)
         target_sources(infinirt PRIVATE telemetry/nvidia.cc)
         target_include_directories(infinirt PRIVATE ${INFINI_RT_NVML_INCLUDE_DIR})
@@ -82,6 +159,8 @@ if(WITH_ILUVATAR)
         # such a generic filename implicitly; users can pass this cache path.
         find_path(INFINI_RT_IXML_INCLUDE_DIR NAMES ixml.h
             HINTS ${CUDAToolkit_INCLUDE_DIRS})
+        infinirt_find_header_recursive(INFINI_RT_IXML_INCLUDE_DIR
+            NAMES ixml.h ROOTS ${CUDAToolkit_INCLUDE_DIRS})
         if(INFINI_RT_IXML_INCLUDE_DIR)
             include(CheckCXXSourceCompiles)
             set(_infinirt_saved_required_includes "${CMAKE_REQUIRED_INCLUDES}")
@@ -142,8 +221,20 @@ endif()
 
 if(WITH_METAX)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        find_path(INFINI_RT_MXSML_INCLUDE_DIR MxSml.h HINTS "${MACA_PATH}/include" "/opt/mxdriver/include")
-        find_path(INFINI_RT_MXSML_EX_INCLUDE_DIR MxSmlExtension.h HINTS "${MACA_PATH}/include" "/opt/mxdriver/include")
+        find_path(INFINI_RT_MXSML_INCLUDE_DIR MxSml.h
+            HINTS "${MACA_PATH}/include" "/opt/mxdriver/include"
+            PATH_SUFFIXES mxsml)
+        find_path(INFINI_RT_MXSML_EX_INCLUDE_DIR MxSmlExtension.h
+            HINTS "${MACA_PATH}/include" "/opt/mxdriver/include"
+            PATH_SUFFIXES mxsml)
+        set(_infinirt_mxsml_roots "/opt/mxdriver/include")
+        if(MACA_PATH)
+            list(PREPEND _infinirt_mxsml_roots "${MACA_PATH}/include")
+        endif()
+        infinirt_find_header_recursive(INFINI_RT_MXSML_INCLUDE_DIR
+            NAMES MxSml.h ROOTS ${_infinirt_mxsml_roots})
+        infinirt_find_header_recursive(INFINI_RT_MXSML_EX_INCLUDE_DIR
+            NAMES MxSmlExtension.h ROOTS ${_infinirt_mxsml_roots})
         if(INFINI_RT_MXSML_INCLUDE_DIR AND INFINI_RT_MXSML_EX_INCLUDE_DIR)
             include(CheckCXXSourceCompiles)
             set(_infinirt_saved_required_includes "${CMAKE_REQUIRED_INCLUDES}")
@@ -152,7 +243,7 @@ if(WITH_METAX)
             check_cxx_source_compiles("#include <mcr/mc_runtime.h>
 #include <MxSml.h>
 #include <MxSmlExtension.h>
-int main() { mcDeviceProp_t p{}; (void)p.uuid.bytes[0]; mxSmlDeviceInfo_t info{}; (void)info.mode; mxSmlExMemory_t mem{}; (void)mem.free;
+int main() { mcDeviceProp_t p{}; (void)p.uuid.bytes[0]; mxSmlDeviceInfo_t info{}; (void)info.mode; mxsmlExMemory_t mem{}; (void)mem.free;
 using A=decltype(&mcGetDeviceProperties); using B=decltype(&mxSmlInit); using C=decltype(&mxSmlGetDeviceCount); using D=decltype(&mxSmlGetDeviceInfo); using P=decltype(&mxSmlGetPcieInfo);
 using E=decltype(&mxSmlExInit); using F=decltype(&mxSmlExDeviceGetHandleByUUID); using G=decltype(&mxSmlExDeviceGetUUID); using H=decltype(&mxSmlExDeviceGetMemoryInfo);
 using I=decltype(&mxSmlExDeviceGetName); using J=decltype(&mxSmlExGetPowerUsage); using K=decltype(&mxSmlExDeviceGetTemperature);
@@ -160,7 +251,7 @@ using L=decltype(&mxSmlExDeviceGetClockInfo);
 return sizeof(A)+sizeof(B)+sizeof(C)+sizeof(D)+sizeof(E)+sizeof(F)+sizeof(G)+sizeof(H)+sizeof(I)+sizeof(J)+sizeof(K)+sizeof(L)+sizeof(P)==0; }" INFINI_RT_MXSML_SDK_COMPATIBLE)
             unset(INFINI_RT_MXSML_HAS_UTILIZATION CACHE)
             check_cxx_source_compiles("#include <MxSmlExtension.h>
-int main() { mxSmlExUtilization_t u{}; (void)u.gpu; using F=decltype(&mxSmlExDeviceGetUtilization); return sizeof(F)==0; }" INFINI_RT_MXSML_HAS_UTILIZATION)
+int main() { mxsmlExUtilization_t u{}; (void)u.gpu; using F=decltype(&mxSmlExDeviceGetUtilization); return sizeof(F)==0; }" INFINI_RT_MXSML_HAS_UTILIZATION)
             unset(INFINI_RT_MXSML_HAS_PCIE_THROUGHPUT CACHE)
             check_cxx_source_compiles("#include <MxSmlExtension.h>
 int main() { using F=decltype(&mxSmlExGetPcieThroughput); auto a=MXSMLEX_PCIE_UTIL_TX_BYTES; auto b=MXSMLEX_PCIE_UTIL_RX_BYTES; return sizeof(F)+a+b==0; }" INFINI_RT_MXSML_HAS_PCIE_THROUGHPUT)
@@ -176,7 +267,7 @@ int main() { using F=decltype(&mxSmlExGetPcieThroughput); auto a=MXSMLEX_PCIE_UT
                     target_compile_definitions(infinirt PRIVATE INFINI_RT_MXSML_HAS_PCIE_THROUGHPUT=1)
                 endif()
                 target_link_libraries(infinirt PRIVATE ${CMAKE_DL_LIBS})
-                message(STATUS "InfiniRT telemetry: MXSML adapter enabled (not hardware verified)")
+                message(STATUS "InfiniRT telemetry: MXSML adapter enabled")
             else()
                 message(STATUS "InfiniRT telemetry: MACA/MXSML declarations incomplete")
             endif()
@@ -188,6 +279,8 @@ if(WITH_MOORE)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         find_path(INFINI_RT_MTML_INCLUDE_DIR NAMES mtml.h mtml_2.2.0.h
             HINTS "${MUSA_ROOT}/include" "${MUSA_ROOT}/include/mtml")
+        infinirt_find_header_recursive(INFINI_RT_MTML_INCLUDE_DIR
+            NAMES mtml.h mtml_2.2.0.h ROOTS "${MUSA_ROOT}/include")
         if(INFINI_RT_MTML_INCLUDE_DIR)
             include(CheckCXXSourceCompiles)
             set(_infinirt_saved_required_includes "${CMAKE_REQUIRED_INCLUDES}")
@@ -199,8 +292,8 @@ if(WITH_MOORE)
 #else
 #include <mtml_2.2.0.h>
 #endif
-int main() { musaUuid_t u{}; (void)u.bytes[0]; MtmlPciInfo p{}; (void)p.pciCurGen;
-using A=decltype(&musaDeviceGetUuid); using B=decltype(&musaDeviceGetPCIBusId); using C=decltype(&mtmlLibraryInit);
+int main() { musaDeviceProp u{}; (void)u.uuid.bytes[0]; MtmlPciInfo p{}; (void)p.pciCurGen;
+using A=decltype(&musaGetDeviceProperties); using B=decltype(&musaDeviceGetPCIBusId); using C=decltype(&mtmlLibraryInit);
 using D=decltype(&mtmlLibraryInitDeviceByUuid); using E=decltype(&mtmlDeviceGetUUID); using F=decltype(&mtmlDeviceGetPciInfo);
 using G=decltype(&mtmlDeviceGetName); using H=decltype(&mtmlDeviceGetPowerUsage); using I=decltype(&mtmlDeviceInitGpu);
 using J=decltype(&mtmlGpuGetTemperature); using K=decltype(&mtmlGpuGetClock); using L=decltype(&mtmlDeviceInitMemory);
@@ -223,7 +316,7 @@ int main() { using F=decltype(&mtmlGpuGetUtilization); return sizeof(F)==0; }" I
                     target_compile_definitions(infinirt PRIVATE INFINI_RT_MTML_HAS_UTILIZATION=1)
                 endif()
                 target_link_libraries(infinirt PRIVATE ${CMAKE_DL_LIBS})
-                message(STATUS "InfiniRT telemetry: MTML adapter enabled (not hardware verified)")
+                message(STATUS "InfiniRT telemetry: MTML adapter enabled")
             else()
                 message(STATUS "InfiniRT telemetry: MTML or MUSA declarations incomplete")
             endif()
@@ -237,6 +330,9 @@ if(WITH_ASCEND)
     # and metric function we use; no manually reconstructed ABI or stub link.
     find_path(INFINI_RT_DCMI_INCLUDE_DIR dcmi_interface_api.h
         HINTS "${ASCEND_ROOT}/driver/include" "${ASCEND_HOME}/include" "/usr/local/dcmi")
+    infinirt_find_header_recursive(INFINI_RT_DCMI_INCLUDE_DIR
+        NAMES dcmi_interface_api.h
+        ROOTS "${ASCEND_ROOT}/driver/include" "${ASCEND_HOME}/include" "/usr/local/dcmi")
     if(INFINI_RT_DCMI_INCLUDE_DIR)
         target_compile_definitions(infinirt PRIVATE INFINI_RT_HAS_ASCEND_DCMI_HEADER=1)
         include(CheckCXXSourceCompiles)

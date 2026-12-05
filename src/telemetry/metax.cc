@@ -21,7 +21,7 @@ MetricStatus Status(mxSmlExReturn_t rc) {
   if (rc == MXSMLEX_ERROR_LIBRARY_NOT_FOUND) return MetricStatus::kLibraryUnavailable;
   return MetricStatus::kQueryFailed;
 }
-struct Mapping { MetricStatus status{MetricStatus::kDeviceUnmappable}; mxSmlExDevice_t device{}; unsigned index{}; int error{}; char bus[32]{}; std::uint64_t bus_time{}; std::shared_ptr<std::mutex> query_mutex; };
+struct Mapping { MetricStatus status{MetricStatus::kDeviceUnmappable}; mxsmlExDevice_t device{}; unsigned index{}; int error{}; char bus[32]{}; std::uint64_t bus_time{}; std::shared_ptr<std::mutex> query_mutex; };
 struct Mxsml {
   void* so{}; MetricStatus status{MetricStatus::kLibraryUnavailable}; int error{};
   decltype(&mxSmlInit) init{};
@@ -129,7 +129,7 @@ QueryStatus QueryMetax(const Device& device, const MetricRequest* requests, std:
   std::lock_guard<std::mutex> query_lock(*map.query_mutex);
   constexpr auto kCacheSize = kMetricCacheSize;
   std::array<MetricResult, kCacheSize> cache{}; std::array<bool, kCacheSize> done{};
-  bool memory_done = false; mxSmlExMemory_t memory{};
+  bool memory_done = false; mxsmlExMemory_t memory{};
   mxSmlExReturn_t memory_status = MXSMLEX_ERROR_FUNCTION_NOT_FOUND; std::uint64_t memory_time = 0;
   bool pci_done = false; mxSmlPcieInfo_t pci{}; mxSmlReturn_t pci_status = MXSML_OperationNotSupport; std::uint64_t pci_time = 0;
   bool traffic_done[2]{}; unsigned traffic[2]{};
@@ -217,7 +217,7 @@ QueryStatus QueryMetax(const Device& device, const MetricRequest* requests, std:
       else if (id == MetricId::kPowerUsage) rc = lib.power ? lib.power(map.device, &value) : rc;
       else if (id == MetricId::kComputeUtilizationRatio) {
 #ifdef INFINI_RT_MXSML_HAS_UTILIZATION
-        mxSmlExUtilization_t util{};
+        mxsmlExUtilization_t util{};
         rc = lib.utilization ? lib.utilization(map.device, &util) : rc;
         value = util.gpu;
 #endif

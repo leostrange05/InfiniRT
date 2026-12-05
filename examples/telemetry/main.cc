@@ -47,7 +47,11 @@ int main(int argc, char** argv) {
     else if (arg == "--backend=metax") { type = Device::Type::kMetax; backend = "metax"; }
     else if (arg == "--backend=iluvatar") { type = Device::Type::kIluvatar; backend = "iluvatar"; }
     else if (arg == "--backend=ascend") { type = Device::Type::kAscend; backend = "ascend"; }
+    else if (arg == "--backend=thead") { type = Device::Type::kThead; backend = "thead"; }
     else if (arg == "--backend=hygon") { type = Device::Type::kHygon; backend = "hygon"; }
+    else if (arg == "--backend=cambricon") { type = Device::Type::kCambricon; backend = "cambricon"; }
+    else if (arg == "--backend=mars") { type = Device::Type::kMars; backend = "mars"; }
+    else if (arg == "--backend=cpu") { type = Device::Type::kCpu; backend = "cpu"; }
     else if (arg != "--backend=nvidia") { std::cerr << "Unknown option: " << arg << '\n'; return 1; }
   }
   std::array<MetricRequest, std::size(metrics)> requests{};

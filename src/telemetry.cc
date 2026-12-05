@@ -94,6 +94,18 @@ QueryStatus Query(const Device& device, const MetricRequest* requests,
 #endif
   }
 #endif
+  if (device.type() == Device::Type::kThead) {
+    for (std::size_t i = 0; i < count; ++i)
+      if (Known(requests[i].id)) results[i].status = MetricStatus::kNotImplemented;
+#ifdef INFINI_RT_HAS_THEAD_HGML
+    return detail::QueryThead(device, requests, count, results);
+#else
+    for (std::size_t i = 0; i < count; ++i)
+      if (VendorCandidate(device.type(), requests[i].id))
+        results[i].status = MetricStatus::kLibraryUnavailable;
+    return QueryStatus::kSuccess;
+#endif
+  }
   if (device.type() == Device::Type::kHygon) {
     for (std::size_t i = 0; i < count; ++i)
       if (Known(requests[i].id)) results[i].status = MetricStatus::kNotImplemented;

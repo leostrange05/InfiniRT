@@ -92,13 +92,13 @@ Mapping Map(Mtml& lib, int ordinal) {
   if (it != lib.devices.end()) return it->second;
   Mapping out;
   if (!lib.by_uuid || !lib.uuid || !lib.pci || !lib.active_virtual || !lib.mpc_mode) return out;
-  musaUuid_t uuid{};
+  musaDeviceProp prop{};
   char bus[32]{};
-  auto rc = musaDeviceGetUuid(&uuid, ordinal);
+  auto rc = musaGetDeviceProperties(&prop, ordinal);
   if (rc != musaSuccess) { out.error = static_cast<int>(rc); return out; }
   rc = musaDeviceGetPCIBusId(bus, sizeof(bus), ordinal);
   if (rc != musaSuccess) { out.error = static_cast<int>(rc); return out; }
-  const auto* b = reinterpret_cast<const unsigned char*>(uuid.bytes);
+  const auto* b = reinterpret_cast<const unsigned char*>(prop.uuid.bytes);
   char text[40]{};
   std::snprintf(text, sizeof(text), "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
       b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);

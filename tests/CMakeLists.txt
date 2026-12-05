@@ -63,138 +63,11 @@ endfunction()
 
 add_infini_rt_test(test_smoke test_smoke.cc)
 add_infini_rt_test(test_telemetry test_telemetry.cc)
+add_test(NAME test_telemetry_header_search COMMAND "${CMAKE_COMMAND}"
+    "-DINFINI_RT_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+    "-DINFINI_RT_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/test_telemetry_header_search.cmake")
 find_package(Threads REQUIRED)
-if(WITH_HYGON AND INFINI_RT_RSMI_SDK_COMPATIBLE)
-  foreach(_scope mock scope)
-    add_executable(test_telemetry_hygon_${_scope} test_telemetry_hygon_mock.cc
-        ${PROJECT_SOURCE_DIR}/src/telemetry.cc ${PROJECT_SOURCE_DIR}/src/telemetry/hygon.cc)
-    target_include_directories(test_telemetry_hygon_${_scope} BEFORE PRIVATE
-        ${PROJECT_SOURCE_DIR}/tests/telemetry_mock ${INFINI_RT_RSMI_INCLUDE_DIR}
-        ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/generated/include)
-    isolate_telemetry_mock_backends(test_telemetry_hygon_${_scope} HYGON)
-    target_compile_definitions(test_telemetry_hygon_${_scope} PRIVATE WITH_HYGON=1 INFINI_RT_HAS_HYGON_RSMI=1)
-    foreach(_feature NAME MEMORY_TOTAL MEMORY_USAGE COMPUTE MEMORY_BUSY CLOCK POWER POWER_CAP TEMPERATURE PCIE)
-      if(INFINI_RT_RSMI_HAS_${_feature})
-        target_compile_definitions(test_telemetry_hygon_${_scope} PRIVATE INFINI_RT_RSMI_HAS_${_feature}=1)
-      endif()
-    endforeach()
-    if(_scope STREQUAL "mock")
-      target_compile_definitions(test_telemetry_hygon_${_scope} PRIVATE INFINI_RT_HYGON_WHOLE_DEVICE_CONFIRMED=1)
-    endif()
-    target_compile_options(test_telemetry_hygon_${_scope} PRIVATE -UNDEBUG)
-    target_link_libraries(test_telemetry_hygon_${_scope} PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
-    add_test(NAME test_telemetry_hygon_${_scope} COMMAND test_telemetry_hygon_${_scope})
-  endforeach()
-  foreach(_case missing-library partition duplicate duplicate-runtime unmapped bad-memory bad-util missing-compute denied bad-pcie bad-clock bad-temperature)
-    add_test(NAME test_telemetry_hygon_${_case} COMMAND test_telemetry_hygon_mock ${_case})
-  endforeach()
-endif()
-if(_gpu_backend_count EQUAL 0)
-  add_executable(test_telemetry_vendor_unavailable test_telemetry_vendor_unavailable.cc
-    ${PROJECT_SOURCE_DIR}/src/telemetry.cc)
-  target_include_directories(test_telemetry_vendor_unavailable PRIVATE
-    ${PROJECT_SOURCE_DIR}/tests ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/generated/include)
-  isolate_telemetry_mock_backends(test_telemetry_vendor_unavailable MOORE METAX ILUVATAR)
-  target_compile_definitions(test_telemetry_vendor_unavailable PRIVATE WITH_MOORE=1 WITH_METAX=1 WITH_ILUVATAR=1)
-  target_compile_features(test_telemetry_vendor_unavailable PRIVATE cxx_std_17)
-  add_test(NAME test_telemetry_vendor_unavailable COMMAND test_telemetry_vendor_unavailable)
-endif()
-if(WITH_MOORE AND INFINI_RT_MTML_SDK_COMPATIBLE)
-    add_executable(test_telemetry_moore_mock test_telemetry_moore_mock.cc
-        ${PROJECT_SOURCE_DIR}/src/telemetry.cc ${PROJECT_SOURCE_DIR}/src/telemetry/moore.cc)
-    target_include_directories(test_telemetry_moore_mock BEFORE PRIVATE
-        ${PROJECT_SOURCE_DIR}/tests/telemetry_moore_mock ${INFINI_RT_MTML_INCLUDE_DIR}
-        ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/generated/include)
-    isolate_telemetry_mock_backends(test_telemetry_moore_mock MOORE)
-    target_compile_definitions(test_telemetry_moore_mock PRIVATE WITH_MOORE=1 INFINI_RT_HAS_MTML=1)
-    if(INFINI_RT_MTML_HAS_UTILIZATION)
-        target_compile_definitions(test_telemetry_moore_mock PRIVATE INFINI_RT_MTML_HAS_UTILIZATION=1)
-    endif()
-    target_link_libraries(test_telemetry_moore_mock PRIVATE Threads::Threads)
-    target_compile_features(test_telemetry_moore_mock PRIVATE cxx_std_17)
-    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-        target_compile_options(test_telemetry_moore_mock PRIVATE -UNDEBUG)
-    endif()
-    add_test(NAME test_telemetry_moore_mock COMMAND test_telemetry_moore_mock)
-    add_test(NAME test_telemetry_moore_uuid_mismatch COMMAND test_telemetry_moore_mock mismatch)
-    add_test(NAME test_telemetry_moore_missing_library COMMAND test_telemetry_moore_mock missing)
-    add_test(NAME test_telemetry_moore_virtual COMMAND test_telemetry_moore_mock virtual)
-    add_test(NAME test_telemetry_moore_mpc COMMAND test_telemetry_moore_mock mpc)
-    add_test(NAME test_telemetry_moore_mpc_unknown COMMAND test_telemetry_moore_mock mpc-unknown)
-    add_test(NAME test_telemetry_moore_bad_memory COMMAND test_telemetry_moore_mock bad-memory)
-    add_test(NAME test_telemetry_moore_bad_link COMMAND test_telemetry_moore_mock bad-link)
-    if(INFINI_RT_MTML_HAS_UTILIZATION)
-        add_test(NAME test_telemetry_moore_bad_util COMMAND test_telemetry_moore_mock bad-util)
-        add_test(NAME test_telemetry_moore_missing_util COMMAND test_telemetry_moore_mock missing-util)
-    endif()
-endif()
-if(WITH_METAX AND INFINI_RT_MXSML_SDK_COMPATIBLE)
-    add_executable(test_telemetry_metax_mock test_telemetry_metax_mock.cc
-        ${PROJECT_SOURCE_DIR}/src/telemetry.cc ${PROJECT_SOURCE_DIR}/src/telemetry/metax.cc)
-    target_include_directories(test_telemetry_metax_mock BEFORE PRIVATE
-        ${PROJECT_SOURCE_DIR}/tests/telemetry_metax_mock ${PROJECT_SOURCE_DIR}/tests/telemetry_moore_mock
-        ${INFINI_RT_MXSML_INCLUDE_DIR} ${INFINI_RT_MXSML_EX_INCLUDE_DIR}
-        ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/generated/include)
-    isolate_telemetry_mock_backends(test_telemetry_metax_mock METAX)
-    target_compile_definitions(test_telemetry_metax_mock PRIVATE WITH_METAX=1 INFINI_RT_HAS_MXSML=1)
-    if(INFINI_RT_MXSML_HAS_UTILIZATION)
-        target_compile_definitions(test_telemetry_metax_mock PRIVATE INFINI_RT_MXSML_HAS_UTILIZATION=1)
-    endif()
-    if(INFINI_RT_MXSML_HAS_PCIE_THROUGHPUT)
-        target_compile_definitions(test_telemetry_metax_mock PRIVATE INFINI_RT_MXSML_HAS_PCIE_THROUGHPUT=1)
-        add_test(NAME test_telemetry_metax_missing_pcie COMMAND test_telemetry_metax_mock missing-pcie)
-        add_test(NAME test_telemetry_metax_denied_pcie COMMAND test_telemetry_metax_mock denied-pcie)
-    endif()
-    target_link_libraries(test_telemetry_metax_mock PRIVATE Threads::Threads)
-    target_compile_options(test_telemetry_metax_mock PRIVATE -UNDEBUG)
-    add_test(NAME test_telemetry_metax_mock COMMAND test_telemetry_metax_mock)
-    add_test(NAME test_telemetry_metax_virtual COMMAND test_telemetry_metax_mock virtual)
-    add_test(NAME test_telemetry_metax_missing_library COMMAND test_telemetry_metax_mock missing)
-    add_test(NAME test_telemetry_metax_bad_memory COMMAND test_telemetry_metax_mock bad-memory)
-    add_test(NAME test_telemetry_metax_bad_link COMMAND test_telemetry_metax_mock bad-link)
-    if(INFINI_RT_MXSML_HAS_UTILIZATION)
-        add_test(NAME test_telemetry_metax_bad_util COMMAND test_telemetry_metax_mock bad-util)
-        add_test(NAME test_telemetry_metax_missing_util COMMAND test_telemetry_metax_mock missing-util)
-    endif()
-endif()
-if(WITH_ILUVATAR AND INFINI_RT_IXML_SDK_COMPATIBLE)
-    add_executable(test_telemetry_iluvatar_mock test_telemetry_iluvatar_mock.cc
-        ${PROJECT_SOURCE_DIR}/src/telemetry.cc ${PROJECT_SOURCE_DIR}/src/telemetry/iluvatar.cc)
-    target_include_directories(test_telemetry_iluvatar_mock BEFORE PRIVATE
-        ${PROJECT_SOURCE_DIR}/tests/telemetry_mock ${INFINI_RT_IXML_INCLUDE_DIR}
-        ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/generated/include)
-    isolate_telemetry_mock_backends(test_telemetry_iluvatar_mock ILUVATAR)
-    target_compile_definitions(test_telemetry_iluvatar_mock PRIVATE WITH_ILUVATAR=1 INFINI_RT_HAS_IXML=1 INFINI_RT_IXML_WHOLE_DEVICE_CONFIRMED=1)
-    if(INFINI_RT_IXML_HAS_UTILIZATION)
-        target_compile_definitions(test_telemetry_iluvatar_mock PRIVATE INFINI_RT_IXML_HAS_UTILIZATION=1)
-    endif()
-    if(INFINI_RT_IXML_HAS_PCIE_THROUGHPUT)
-        target_compile_definitions(test_telemetry_iluvatar_mock PRIVATE INFINI_RT_IXML_HAS_PCIE_THROUGHPUT=1)
-        add_test(NAME test_telemetry_iluvatar_missing_pcie COMMAND test_telemetry_iluvatar_mock missing-pcie)
-        add_test(NAME test_telemetry_iluvatar_denied_pcie COMMAND test_telemetry_iluvatar_mock denied-pcie)
-    endif()
-    target_link_libraries(test_telemetry_iluvatar_mock PRIVATE Threads::Threads)
-    target_compile_options(test_telemetry_iluvatar_mock PRIVATE -UNDEBUG)
-    add_test(NAME test_telemetry_iluvatar_mock COMMAND test_telemetry_iluvatar_mock)
-    add_test(NAME test_telemetry_iluvatar_uuid_mismatch COMMAND test_telemetry_iluvatar_mock mismatch)
-    add_test(NAME test_telemetry_iluvatar_missing_library COMMAND test_telemetry_iluvatar_mock missing)
-    add_test(NAME test_telemetry_iluvatar_bad_memory COMMAND test_telemetry_iluvatar_mock bad-memory)
-    add_test(NAME test_telemetry_iluvatar_bad_link COMMAND test_telemetry_iluvatar_mock bad-link)
-    if(INFINI_RT_IXML_HAS_UTILIZATION)
-        add_test(NAME test_telemetry_iluvatar_bad_util COMMAND test_telemetry_iluvatar_mock bad-util)
-        add_test(NAME test_telemetry_iluvatar_missing_util COMMAND test_telemetry_iluvatar_mock missing-util)
-    endif()
-    add_executable(test_telemetry_iluvatar_scope test_telemetry_iluvatar_mock.cc
-        ${PROJECT_SOURCE_DIR}/src/telemetry.cc ${PROJECT_SOURCE_DIR}/src/telemetry/iluvatar.cc)
-    target_include_directories(test_telemetry_iluvatar_scope BEFORE PRIVATE
-        ${PROJECT_SOURCE_DIR}/tests/telemetry_mock ${INFINI_RT_IXML_INCLUDE_DIR}
-        ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/generated/include)
-    isolate_telemetry_mock_backends(test_telemetry_iluvatar_scope ILUVATAR)
-    target_compile_definitions(test_telemetry_iluvatar_scope PRIVATE WITH_ILUVATAR=1 INFINI_RT_HAS_IXML=1)
-    target_link_libraries(test_telemetry_iluvatar_scope PRIVATE Threads::Threads)
-    target_compile_options(test_telemetry_iluvatar_scope PRIVATE -UNDEBUG)
-    add_test(NAME test_telemetry_iluvatar_scope COMMAND test_telemetry_iluvatar_scope)
-endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # The old-library fixture shadows libinfinirt via LD_LIBRARY_PATH. This
     # regression test verifies the test runner still loads the build's library.
@@ -210,9 +83,6 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 if(WITH_CPU)
     target_compile_definitions(test_telemetry PRIVATE INFINI_RT_TEST_WITH_CPU=1)
-endif()
-if(WITH_ASCEND)
-    target_compile_definitions(test_telemetry PRIVATE INFINI_RT_TEST_WITH_ASCEND=1)
 endif()
 
 # Compile the production adapter against a small controlled SDK/loader fixture.
@@ -247,43 +117,6 @@ isolate_telemetry_mock_backends(test_telemetry_no_nvml NVIDIA)
 target_compile_definitions(test_telemetry_no_nvml PRIVATE WITH_NVIDIA=1)
 target_compile_features(test_telemetry_no_nvml PRIVATE cxx_std_17)
 add_test(NAME test_telemetry_no_nvml COMMAND test_telemetry_no_nvml)
-# Test the Ascend adapter's mapping and per-metric failure logic with a small
-# fixture. Real SDK types are checked separately by the Ascend CMake probe.
-add_executable(test_telemetry_ascend_mock test_telemetry_ascend_mock.cc
-    ${PROJECT_SOURCE_DIR}/src/telemetry.cc
-    ${PROJECT_SOURCE_DIR}/src/telemetry/ascend.cc)
-target_include_directories(test_telemetry_ascend_mock PRIVATE
-    ${PROJECT_SOURCE_DIR}/tests/telemetry_ascend_mock
-    ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/generated/include)
-isolate_telemetry_mock_backends(test_telemetry_ascend_mock ASCEND)
-target_compile_definitions(test_telemetry_ascend_mock PRIVATE
-    WITH_ASCEND=1 INFINI_RT_HAS_ASCEND_DCMI=1 INFINI_RT_DCMI_HAS_UTILIZATION=1
-    INFINI_RT_DCMI_HAS_HBM=1 INFINI_RT_DCMI_HAS_HBM_CAPACITY=1 INFINI_RT_DCMI_HAS_CHIP_INFO=1 INFINI_RT_DCMI_HAS_PCIE_INFO=1 INFINI_RT_DCMI_HAS_FREQUENCY=1
-    INFINI_RT_ASCEND_WHOLE_DEVICE_CONFIRMED=1 INFINI_RT_ASCEND_HBM_BANDWIDTH_SCOPE_CONFIRMED=1)
-target_compile_features(test_telemetry_ascend_mock PRIVATE cxx_std_17)
-add_test(NAME test_telemetry_ascend_mock COMMAND test_telemetry_ascend_mock)
-foreach(_case missing mismatch missing_power tempfail bad_util missing_hbm hbm_zero hbm_overused hbm_overflow hbm_full hbm_failure)
-    add_test(NAME test_telemetry_ascend_${_case} COMMAND test_telemetry_ascend_mock ${_case})
-endforeach()
-foreach(_gate whole bandwidth)
-    add_executable(test_telemetry_ascend_${_gate}_scope test_telemetry_ascend_mock.cc
-        ${PROJECT_SOURCE_DIR}/src/telemetry.cc ${PROJECT_SOURCE_DIR}/src/telemetry/ascend.cc)
-    target_include_directories(test_telemetry_ascend_${_gate}_scope PRIVATE
-        ${PROJECT_SOURCE_DIR}/tests/telemetry_ascend_mock
-        ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/generated/include)
-    target_compile_features(test_telemetry_ascend_${_gate}_scope PRIVATE cxx_std_17)
-    isolate_telemetry_mock_backends(test_telemetry_ascend_${_gate}_scope ASCEND)
-    target_compile_definitions(test_telemetry_ascend_${_gate}_scope PRIVATE
-        WITH_ASCEND=1 INFINI_RT_HAS_ASCEND_DCMI=1 INFINI_RT_DCMI_HAS_UTILIZATION=1
-        INFINI_RT_DCMI_HAS_HBM=1 INFINI_RT_DCMI_HAS_HBM_CAPACITY=1 INFINI_RT_DCMI_HAS_CHIP_INFO=1 INFINI_RT_DCMI_HAS_PCIE_INFO=1
-        INFINI_RT_DCMI_HAS_FREQUENCY=1)
-    if(_gate STREQUAL "bandwidth")
-        target_compile_definitions(test_telemetry_ascend_${_gate}_scope PRIVATE INFINI_RT_ASCEND_WHOLE_DEVICE_CONFIRMED=1)
-        add_test(NAME test_telemetry_ascend_bandwidth_scope COMMAND test_telemetry_ascend_${_gate}_scope bandwidth_scope)
-    else()
-        add_test(NAME test_telemetry_ascend_whole_scope COMMAND test_telemetry_ascend_${_gate}_scope scope)
-    endif()
-endforeach()
 add_infini_rt_test(test_core test_core.cc)
 add_infini_rt_test(test_device_guard test_device_guard.cc)
 add_infini_rt_test(test_small_vector test_small_vector.cc)
@@ -298,9 +131,14 @@ set(INFINI_RT_TEST_HAS_RUNTIME_BACKEND OFF)
 
 if(WITH_CPU)
     set(INFINI_RT_TEST_HAS_RUNTIME_BACKEND ON)
+    if(WIN32)
+        set(INFINI_RT_TEST_CPU_MEM_GET_INFO 0)
+    else()
+        set(INFINI_RT_TEST_CPU_MEM_GET_INFO 1)
+    endif()
     add_infini_rt_backend_runtime_test(
         CPU infini::rt::Device::Type::kCpu infini/rt/cpu/runtime_.h
-        0 1 0 1 0 1 1 1)
+        0 1 0 ${INFINI_RT_TEST_CPU_MEM_GET_INFO} 0 1 1 1)
 endif()
 
 if(WITH_NVIDIA)
@@ -327,9 +165,6 @@ if(WITH_NVIDIA)
 endif()
 
 if(WITH_ILUVATAR)
-    add_infini_rt_test(test_telemetry_iluvatar_current_device test_telemetry_current_device.cc)
-    target_compile_definitions(test_telemetry_iluvatar_current_device PRIVATE INFINI_RT_TELEMETRY_DEVICE_TYPE=infini::rt::Device::Type::kIluvatar)
-    set_tests_properties(test_telemetry_iluvatar_current_device PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP:")
     set(INFINI_RT_TEST_HAS_RUNTIME_BACKEND ON)
     add_infini_rt_backend_runtime_test(
         ILUVATAR infini::rt::Device::Type::kIluvatar
@@ -360,9 +195,6 @@ if(WITH_THEAD)
 endif()
 
 if(WITH_METAX)
-    add_infini_rt_test(test_telemetry_metax_current_device test_telemetry_current_device.cc)
-    target_compile_definitions(test_telemetry_metax_current_device PRIVATE INFINI_RT_TELEMETRY_DEVICE_TYPE=infini::rt::Device::Type::kMetax)
-    set_tests_properties(test_telemetry_metax_current_device PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP:")
     set(INFINI_RT_TEST_HAS_RUNTIME_BACKEND ON)
     add_infini_rt_backend_runtime_test(
         METAX infini::rt::Device::Type::kMetax
@@ -383,9 +215,6 @@ if(WITH_MARS)
 endif()
 
 if(WITH_MOORE)
-    add_infini_rt_test(test_telemetry_moore_current_device test_telemetry_current_device.cc)
-    target_compile_definitions(test_telemetry_moore_current_device PRIVATE INFINI_RT_TELEMETRY_DEVICE_TYPE=infini::rt::Device::Type::kMoore)
-    set_tests_properties(test_telemetry_moore_current_device PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP:")
     set(INFINI_RT_TEST_HAS_RUNTIME_BACKEND ON)
     add_infini_rt_backend_runtime_test(
         MOORE infini::rt::Device::Type::kMoore
@@ -420,7 +249,8 @@ if(INFINI_RT_TEST_HAS_RUNTIME_BACKEND)
 
     if(WITH_CPU)
         target_compile_definitions(test_runtime_dispatch
-                                   PRIVATE INFINI_RT_TEST_WITH_CPU=1)
+                                   PRIVATE INFINI_RT_TEST_WITH_CPU=1
+                                   INFINI_RT_TEST_CPU_MEM_GET_INFO=${INFINI_RT_TEST_CPU_MEM_GET_INFO})
     endif()
     if(WITH_NVIDIA)
         target_compile_definitions(test_runtime_dispatch

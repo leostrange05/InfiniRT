@@ -1,4 +1,4 @@
-# Hardware Telemetry API (V1)
+# Hardware Telemetry API
 
 ## Overview
 
@@ -36,7 +36,8 @@ int main() {
 
 For an optional example, configure `INFINI_RT_BUILD_TELEMETRY_EXAMPLE=ON`
 and run `infinirt_telemetry_example 0 --backend=nvidia`. Other supported
-backend arguments are `moore`, `metax`, `iluvatar`, `ascend` and `hygon`.
+backend arguments are `moore`, `metax`, `iluvatar`, `ascend`, `hygon`, `thead`,
+`cambricon`, `mars` and `cpu`; selecting a backend does not imply metric support.
 
 ## API Reference
 
@@ -84,16 +85,16 @@ calls in a batch do not form an atomic snapshot.
 `Yes` means implemented, conditional on the SDK, device and permissions;
 it does not imply hardware validation. `—` means not implemented.
 
-| Metric group | NVIDIA | Moore Threads | MetaX | Iluvatar | Ascend | Hygon |
-| --- | --- | --- | --- | --- | --- | --- |
-| Name / UUID / PCI ID | Yes | Yes | Yes | Yes | Name / PCI ID only | Name / PCI ID only |
-| Memory total / free / used ratio | Yes | Yes | Yes | Yes | Yes, HBM | Yes, VRAM |
-| Compute utilization | Yes | Yes | Yes | Yes | Yes, NPU | Yes, device busy |
-| Memory utilization | Yes | — | — | Yes | Yes, HBM bandwidth | Yes, memory busy |
-| Core / memory clock, power, temperature | Yes | Yes | Yes | Yes | Yes | Yes |
-| Power limit | Yes | — | — | — | — | Yes |
-| PCIe generation / width / capacity | Yes | Yes | Yes | Yes | — | Yes |
-| PCIe TX/RX throughput / ratios | Yes | — | Yes | Yes | — | — |
+| Metric group | NVIDIA | Moore Threads | MetaX | Iluvatar | Ascend | Hygon | T-Head |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Name / UUID / PCI ID | Yes | Yes | Yes | Yes | Name / PCI ID only | Name / PCI ID only | Name / PCI ID only |
+| Memory total / free / used ratio | Yes | Yes | Yes | Yes | Yes, HBM | Yes, VRAM | Yes |
+| Compute utilization | Yes | Yes | Yes | Yes | Yes, NPU | Yes, device busy | Yes |
+| Memory utilization | Yes | — | — | Yes | Yes, HBM bandwidth | Yes, memory busy | Yes |
+| Core / memory clock, power, temperature | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| Power limit | Yes | — | — | — | — | Yes | — |
+| PCIe generation / width / capacity | Yes | Yes | Yes | Yes | — | Yes | — |
+| PCIe TX/RX throughput / ratios | Yes | — | Yes | Yes | — | — | — |
 
 The `MemoryUtilizationRatio` metric uses vendor-specific measurements:
 
@@ -103,6 +104,7 @@ The `MemoryUtilizationRatio` metric uses vendor-specific measurements:
 | Ascend | DCMI HBM bandwidth utilization; the sampling window is unspecified. |
 | Hygon | RSMI percentage of time device memory is in use; the sampling window is unspecified. |
 | Iluvatar | The public IXML binding header describes memory read/write active time; target verification is needed. |
+| T-Head | HGML memory utilization; exact sampling and meaning require target SDK verification. |
 | Moore Threads, MetaX | Not implemented. |
 
 The metric is intended to describe memory activity or resource use, rather than
@@ -144,11 +146,12 @@ as units of 1024² bytes. That convention and device scope require validation
 against the target SDK and `npu-smi`. Its capacity ratio uses the separately
 reported, percentage-resolution DCMI type 6 value.
 
-CPU telemetry metrics are unsupported. Cambricon, T-Head and Mars
-telemetry adapters are not implemented. Basic NVIDIA metrics and PCIe link
-capacity were previously checked on A100; the current code and newer PCIe
-throughput implementation require regression. The other adapters have not
-been validated against complete target SDKs and devices.
+CPU telemetry metrics are unsupported. Cambricon and Mars telemetry adapters
+are not implemented. Basic NVIDIA metrics and PCIe link capacity were previously
+checked on A100; the current code and newer PCIe throughput implementation
+require regression. Moore and MetaX passed laboratory testing on MTT S5000 and
+MetaX C550 respectively, with the tested SDK versions recorded separately.
+Iluvatar, Ascend, Hygon and T-Head require target SDK and hardware validation.
 
 ## Status Codes
 
@@ -178,7 +181,7 @@ measured environment; real overhead and sampling behavior vary by driver and
 device. Request only required metrics on latency-sensitive paths.
 
 Calls with independent output arrays may run concurrently. The NVIDIA handle
-cache uses a mutex only for mapping; Moore, MetaX, Iluvatar and Hygon serialize queries
+cache uses a mutex only for mapping; Moore, MetaX, Iluvatar, Hygon and T-Head serialize queries
 on the same mapped device. Ascend does not add per-device serialization;
 concurrent DCMI behavior requires target SDK validation. Vendor libraries and
 successful mappings are retained for process lifetime to avoid teardown races;
@@ -191,11 +194,21 @@ allocate host memory; there is no background sampling thread.
 Telemetry is part of `infinirt` for every build. Management headers are private
 and management libraries are loaded dynamically; they are not required by an
 installed consumer. `INFINI_RT_ENABLE_NVML=OFF` disables the NVIDIA adapter.
-Optional MTML, MXSML, IXML, DCMI and RSMI headers are detected at configuration time;
+Optional MTML, MXSML, IXML, DCMI, RSMI and HGML headers are detected at configuration time;
 a missing adapter does not disable the existing Runtime. Their per-metric
 symbols are resolved at runtime. Some SDK compatibility checks require a set
 of declarations before compiling the adapter, even if an individual metric
 would not be queried. No DCGM or CUPTI dependency is added.
+
+MetaX discovery searches the MACA and driver include directories, including
+their `mxsml` subdirectories. Moore discovery searches the MUSA include
+directory and its `mtml` subdirectory. If the normal search fails, the build
+recursively searches the configured SDK directories for management headers,
+without following directory symlinks within them. If that fallback finds
+multiple directories, specify the matching directory explicitly; the build
+does not choose an arbitrary SDK version. A found directory is cached until
+cleared. The headers must still be installed and compatible with the
+management library available at runtime.
 
 When automatic header discovery does not find an installed management SDK,
 pass the applicable CMake cache variables as directories containing the named
@@ -210,6 +223,7 @@ headers (the two MetaX headers may be in the same directory):
 | `INFINI_RT_IXML_INCLUDE_DIR` | `ixml.h`, or `api.h` when the directory is explicitly supplied |
 | `INFINI_RT_DCMI_INCLUDE_DIR` | `dcmi_interface_api.h` |
 | `INFINI_RT_RSMI_INCLUDE_DIR` | `rocm_smi.h` and its SDK dependencies |
+| `INFINI_RT_HGML_INCLUDE_DIR` | `hgml.h` and its SDK dependencies |
 
 For example, add `-DINFINI_RT_DCMI_INCLUDE_DIR=/path/to/dcmi/include` to the
 Ascend CMake configuration. Runtime SDK paths and libraries still follow the
@@ -231,6 +245,49 @@ headers are private, and `librocm_smi64.so` is dynamically loaded; it must be
 in the loader search path, for example via an existing DTK environment.
 See the [RSMI declarations](https://github.com/HYGON-AI/hcu-dcgm/blob/02824fe989092bea7ce37dc48135b18fe2a1250d/pkg/dcgm/include/rocm_smi.h).
 Target DTK build and hardware validation remain necessary.
+
+T-Head support is experimental and has not been verified against a target SDK
+or hardware. With `WITH_THEAD=ON`, CMake searches for `hgml.h` in the selected
+CUDA SDK include directory, `PPU_SDK_ROOT/include`, `PPU_SDK_ROOT/targets`, and
+the corresponding `/usr/local/PPU_SDK` directories. It checks the declarations
+before enabling the adapter and checks individual metric declarations separately.
+The runtime loader searches `libhgml.so.1` and `libhgml.so` using the standard
+loader path; arrange `LD_LIBRARY_PATH` through the matching SDK environment.
+The adapter matches the Runtime and HGML PCI addresses, rejects ambiguous or
+unreadable mappings, and does not infer management indices from Runtime indices.
+`INFINI_RT_THEAD_WHOLE_DEVICE_CONFIRMED` defaults to `ON`: the build assumes all
+Runtime-visible devices are whole physical devices. This is an assumption, not
+partition detection. PCI matching cannot establish scope under MIG or SR-IOV;
+a partition might be rejected as ambiguous, or it might match a parent card and
+report physical-card metrics instead of partition metrics. In shared environments
+this may expose other workloads' aggregate usage. Set the option to `OFF` if
+whole-device scope is not established; supported metrics then return
+`kDeviceUnmappable`. Recheck after visibility or topology changes. An existing
+CMake cache retains its previous value; set the option explicitly when changing
+an existing build. UUID, PCIe metrics and power limit are not yet implemented.
+Error codes without a checked declaration become `kQueryFailed`.
+Units and individual metric behavior must be checked with the installed SDK and
+`ppu-smi` on real hardware before relying on them. See the vendor's
+[PPU-SMI guide](https://help.aliyun.com/en/document_detail/2996754.html) for
+management features and partitioning, and [SDK release notes](https://help.aliyun.com/en/document_detail/2997009.html)
+for HGML's role.
+
+For example, after preparing a matching PPU SDK, configure and run the existing
+example under the default whole-device assumption as follows:
+
+```bash
+export PPU_SDK_ROOT=/usr/local/PPU_SDK
+source "$PPU_SDK_ROOT/envsetup.sh"
+cmake -S . -B build -DWITH_THEAD=ON \
+  -DINFINI_RT_BUILD_TELEMETRY_EXAMPLE=ON
+cmake --build build -j
+ppu-smi
+./build/infinirt_telemetry_example 0 --backend=thead
+```
+
+Check that configuration reports `T-Head HGML adapter enabled`. Set
+`-DINFINI_RT_THEAD_WHOLE_DEVICE_CONFIRMED=OFF` to disable the assumption and
+return `kDeviceUnmappable` for all supported T-Head metrics.
 
 Iluvatar cannot reliably detect partitions and returns `kDeviceUnmappable` by
 default. Set `INFINI_RT_IXML_WHOLE_DEVICE_CONFIRMED=ON` only after confirming

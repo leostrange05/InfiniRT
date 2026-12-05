@@ -32,7 +32,7 @@ Current backend capabilities are:
 
 | Backend | Async memcpy | Host memory | Async memory | Memory info | Async memset | Events | Graph capture |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| CPU | No | Yes | No | Yes | No | Yes | No |
+| CPU | No | Yes | No | Linux only | No | Yes | No |
 | NVIDIA | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Iluvatar | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | MetaX | Yes | Yes | Yes | Yes | Yes | Yes | Yes |

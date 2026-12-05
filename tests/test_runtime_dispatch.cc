@@ -402,7 +402,8 @@ int main() {
 
 #if defined(INFINI_RT_TEST_WITH_CPU)
   TestDispatch(&context, infini::rt::Device::Type::kCpu, "CPU",
-               {false, true, false, true, false, true, true, true});
+               {false, true, false, INFINI_RT_TEST_CPU_MEM_GET_INFO != 0,
+                false, true, true, true});
 #endif
 
 #if defined(INFINI_RT_TEST_WITH_NVIDIA)
